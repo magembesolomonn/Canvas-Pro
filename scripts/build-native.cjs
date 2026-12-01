@@ -6,17 +6,29 @@ if (process.platform !== 'darwin') throw new Error('Build the native helpers on 
 
 const root = path.resolve(__dirname, '..');
 const moduleCache = '/private/tmp/asset-swift-module-cache';
-const tools = {
+const swiftTools = {
   media: ['native/Media.swift', 'bin/media-tool'],
   analysis: ['native/Analyze.swift', 'bin/analysis-tool'],
   text: ['native/Text.swift', 'bin/text-tool'],
   symbols: ['native/Symbols.swift', 'bin/symbols-tool', false]
 };
 const requested = process.argv.slice(2);
-const selected = requested.length ? requested : Object.keys(tools);
+const selected = requested.length ? requested : [...Object.keys(swiftTools), 'window-shortcuts'];
 
 for (const name of selected) {
-  const tool = tools[name];
+  if (name === 'window-shortcuts') {
+    const nodeRoot = process.env.npm_config_nodedir || path.dirname(path.dirname(fs.realpathSync(process.execPath)));
+    const headers = path.join(nodeRoot, 'include/node');
+    if (!fs.existsSync(path.join(headers, 'node_api.h'))) throw new Error('Install Node.js headers or set npm_config_nodedir to their Node.js installation directory.');
+    fs.mkdirSync(path.join(root, 'bin'), { recursive: true });
+    execFileSync('clang', [
+      '-target', 'arm64-apple-macosx13.0', '-O2', '-fobjc-arc',
+      '-bundle', '-undefined', 'dynamic_lookup', '-framework', 'AppKit',
+      '-I', headers, path.join(root, 'native/WindowShortcuts.m'), '-o', path.join(root, 'bin/window-shortcuts.node')
+    ], { stdio: 'inherit' });
+    continue;
+  }
+  const tool = swiftTools[name];
   if (!tool) throw new Error(`Unknown native helper: ${name}`);
   const [source, output] = tool;
   fs.mkdirSync(path.dirname(path.join(root, output)), { recursive: true });

@@ -18,3 +18,39 @@ test('a ratio that depends on the tile is measured at the tile it is drawn in',(
  }
 });
 test('vertical keyboard movement follows adjacent justified rows',()=>{const layout=Layout.createLayout('justified',items.slice(0,30),1000);const first=layout.rowItems[0][1],next=Layout.verticalNeighbor(layout,first.id,1);assert.ok(layout.rowItems[1].some(p=>p.index===next));assert.equal(Layout.verticalNeighbor(layout,layout.rowItems[0][0].id,-1),layout.rowItems[0][0].index);});
+
+test('column navigation matches a linear lookup, including repeated IDs and column boundaries', () => {
+ for (const mode of ['masonry', 'waterfall']) {
+  for (const width of [320, 768, 1440]) {
+   for (const uniqueIds of [5, 31, 80]) {
+    const data = Array.from({length: 80}, (_, index) => ({id: index % uniqueIds, aspectRatio: (index % 7 + 1) / 3}));
+    const layout = Layout.createLayout(mode, data, width);
+    assert.equal(Layout.verticalNeighbor(layout, 'missing', 1), null);
+    for (const [id, position] of layout.byId) {
+     const column = layout.columnItems[position.column];
+     const first = column.findIndex(item => item.id === id);
+     for (const step of [-2, -1, 1, 2]) {
+      assert.equal(Layout.verticalNeighbor(layout, id, step), column[first + step]?.index ?? position.index,
+       `${mode}, width ${width}, ${uniqueIds} IDs, ID ${id}, step ${step}`);
+     }
+    }
+   }
+  }
+ }
+});
+
+test('gallery virtualization matches a linear scan across layouts and viewport edges', () => {
+ const data = Array.from({length: 150}, (_, id) => ({id, aspectRatio: (id % 17 + 1) / 4}));
+ for (const mode of ['masonry', 'waterfall', 'justified']) {
+  for (const width of [320, 768, 1440]) {
+   const layout = Layout.createLayout(mode, data, width, 160, item => item.aspectRatio, item => item.id % 3 * 13);
+   for (const position of layout.positions) {
+    for (const [scrollTop, height, overscan] of [[position.y, 0, 0], [position.y + position.height, 500, 160]]) {
+     const top = Math.max(0, scrollTop - overscan), bottom = scrollTop + height + overscan;
+     const expected = layout.positions.filter(item => item.y <= bottom && item.y + item.height >= top).map(item => item.index);
+     assert.deepEqual(Layout.visibleIndices(layout, scrollTop, height, overscan), expected, `${mode}, width ${width}, top ${top}, bottom ${bottom}`);
+    }
+   }
+  }
+ }
+});

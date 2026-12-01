@@ -72,29 +72,9 @@ function createPlayer(a,{compact=false,muted=false,scrubHover=true}={}){
   const controls=node('div','player-controls cinematic-controls');root.append(controls);
   function button(icon,label,fn,cls=''){const b=node('button','player-button'+(cls?' '+cls:''));b.type='button';b.title=label;b.setAttribute('aria-label',label);b.append(glyph(icon));b.onclick=e=>{e.stopPropagation();fn();};return b;}
   const toggle=button('play','Play',()=>media.paused?play():media.pause());controls.append(toggle);
-  const mute=button(muted?'mute':'volume',muted?'Unmute':'Mute',()=>{media.muted=!media.muted;mute.replaceChildren(glyph(media.muted?'mute':'volume'));mute.setAttribute('aria-label',media.muted?'Unmute':'Mute');});controls.append(mute);
-  const elapsed=node('span','player-time','0:00');controls.append(elapsed);
   const seekWrap=node('div','player-seek-wrap');
   const seek=node('input','seek');seek.type='range';seek.min=0;seek.max=1000;seek.value=0;seek.step=1;seek.setAttribute('aria-label','Playback position');
   seekWrap.append(seek);controls.append(seekWrap);
-  const remaining=node('span','player-time player-remaining','-0:00');controls.append(remaining);
-  let speedIndex=1;const rates=[0.5,1,1.5,2];
-  if(!compact){
-    const speed=node('button','player-button player-speed',rates[speedIndex]+'×');speed.type='button';speed.title='Playback speed';speed.setAttribute('aria-label','Playback speed');
-    speed.onclick=e=>{e.stopPropagation();speedIndex=(speedIndex+1)%rates.length;media.playbackRate=rates[speedIndex];speed.textContent=rates[speedIndex]+'×';};
-    controls.append(speed);
-  }
-  let volume=null;
-  if(!compact){
-    volume=node('input','volume');volume.type='range';volume.min=0;volume.max=1;volume.step=.01;volume.value=media.volume;volume.setAttribute('aria-label','Volume');
-    volume.oninput=()=>{media.volume=Number(volume.value);media.muted=false;mute.replaceChildren(glyph('volume'));mute.setAttribute('aria-label','Mute');};
-    controls.append(volume);
-    const showVolume=on=>controls.classList.toggle('volume-open',on);
-    mute.addEventListener('pointerenter',()=>showVolume(true));
-    mute.addEventListener('pointerleave',()=>{if(!controls.contains(document.activeElement))showVolume(false);});
-    mute.addEventListener('focus',()=>showVolume(true));
-    mute.addEventListener('blur',()=>{if(!controls.matches(':hover'))showVolume(false);});
-  }
   if(kind(a)==='video'){
     media.loop=localStorage.getItem('video-loop')!=='false';
     const loop=button('loop','Loop video',()=>{media.loop=!media.loop;loop.setAttribute('aria-pressed',String(media.loop));localStorage.setItem('video-loop',String(media.loop));},'player-loop');
@@ -102,7 +82,7 @@ function createPlayer(a,{compact=false,muted=false,scrubHover=true}={}){
     if(!compact){
       controls.append(button('expand','Full screen',()=>stage.requestFullscreen()));
       const floating=button('file','Floating player',()=>{
-        const state={id:a.id,time:media.currentTime,paused:media.paused,rate:media.playbackRate,muted:media.muted,volume:media.volume,loop:media.loop,aspectRatio:(media.videoWidth&&media.videoHeight)?media.videoWidth/media.videoHeight:(a.aspectRatio||16/9)};
+        const state={id:a.id,time:media.currentTime,paused:media.paused,loop:media.loop,reduceMotion:Motion.reduced(),aspectRatio:(media.videoWidth&&media.videoHeight)?media.videoWidth/media.videoHeight:(a.aspectRatio||16/9)};
         media.pause();
         safe(async()=>{await window.library?.floating?.('open',state);window.closePreview?.();});
       },'player-floating');
@@ -125,8 +105,6 @@ function createPlayer(a,{compact=false,muted=false,scrubHover=true}={}){
   function durationValue(){return Number.isFinite(media.duration)&&media.duration>0?media.duration:(info.duration||0);}
   function sync(){
     const total=durationValue(),position=pendingSeek??activeSeek??media.currentTime;
-    elapsed.textContent=timecode(position);
-    remaining.textContent='-'+timecode(Math.max(0,total-position));
     if(!dragging)seek.value=total?Math.round(position/total*1000):0;
     const pct=(Number(seek.value)/10)+'%';
     seek.style.setProperty('--position',pct);seekWrap.style.setProperty('--position',pct);
@@ -141,7 +119,7 @@ function createPlayer(a,{compact=false,muted=false,scrubHover=true}={}){
   const scrub=e=>{const r=canvas.getBoundingClientRect();if(Number.isFinite(media.duration)&&r.width){media.currentTime=Math.max(0,Math.min(1,(e.clientX-r.left)/r.width))*media.duration;sync();}};
   canvas.onpointerdown=e=>{e.stopPropagation();canvas.setPointerCapture(e.pointerId);dragging=true;scrub(e);};canvas.onpointermove=e=>{if(dragging)scrub(e);};canvas.onpointerup=()=>dragging=false;canvas.onpointercancel=()=>dragging=false;
   canvas.onkeydown=e=>{if(['ArrowLeft','ArrowRight','Home','End'].includes(e.key)){e.preventDefault();e.stopPropagation();if(Number.isFinite(media.duration)){media.currentTime=e.key==='Home'?0:e.key==='End'?media.duration:Math.min(media.duration,Math.max(0,media.currentTime+(e.key==='ArrowRight'?5:-5)));sync();}}};
-  for(const control of [seek,volume,...controls.querySelectorAll('input')].filter(Boolean))control.addEventListener('keydown',e=>{if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'].includes(e.key))e.stopPropagation();});
+  seek.addEventListener('keydown',e=>{if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'].includes(e.key))e.stopPropagation();});
   getMediaInfo(a,!compact).then(data=>{if(disposed)return;info=data;peaks=data.peaks||[];if(data.artwork){root.classList.add('has-art');canvas.remove();const art=stage.querySelector('.cover-art');if(art){const img=document.createElement('img');img.src='asset://art/'+a.id;img.alt='Embedded cover art';art.replaceChildren(img);art.classList.add('has-cover');}}else if(kind(a)==='audio'){stage.classList.add('no-cover');stage.append(canvas);}if(data.unavailable&&kind(a)==='audio')stage.querySelector('.audio-caption')?.append(' · waveform unavailable');sync();}).catch(()=>{});
   const observer=new ResizeObserver(()=>{draw();fitVideo();});observer.observe(stage);if(!compact&&kind(a)==='video')requestAnimationFrame(()=>{if(root.parentElement)observer.observe(root.parentElement);fitVideo();});queueMicrotask(play);
   return {element:root,media,dispose(){disposed=true;if(seekFrame)cancelAnimationFrame(seekFrame);pendingSeek=null;observer.disconnect();media.pause?.();media.removeAttribute?.('src');media.load?.();root.remove();}};

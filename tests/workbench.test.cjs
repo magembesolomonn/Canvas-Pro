@@ -13,12 +13,15 @@ test('duplicate review clusters fingerprints, keeps the annotated copy and leave
   lib.setPhash(second,'0f0f0f0f0f0f0f0e');
   lib.setPhash(third,'0f0f0f0f0f0f0f0c');
   lib.setPhash(other,'f0f0f0f0f0f0f0f0');
-  lib.update(third,{notes:'Colour-corrected'});
+  lib.addFolder('Review');
+  lib.update(third,{notes:'Colour-corrected',tags:['edit'],folders:['Review']});
   const result=await tools.duplicates();
   assert.equal(result.groups.length,1);
   const [group]=result.groups;
   assert.deepEqual(group.members.map(m=>m.id).sort(),[id,second,third].sort());
   assert.equal(group.keep,third,'the copy with notes is kept');
+  assert.deepEqual(group.members[0].tags,['edit']);
+  assert.deepEqual(group.members[0].folders,['Review']);
   assert.equal(group.kind,'near');
   assert.equal(group.bits,1);
   assert.equal(group.similarity,98);
@@ -51,6 +54,92 @@ test('duplicate review compares only non-empty fingerprints and reports pending 
   lib.db.prepare("UPDATE assets SET ext='jpg' WHERE id=?").run(unchecked);
   assert.equal((await tools.duplicates()).pending,1);
 }));
+
+function insertFingerprints(lib, fingerprints) {
+  const insert = lib.db.prepare(`INSERT INTO assets(id,name,ext,size,hash,stored,created,imported,phash)
+    VALUES (?, ?, 'png', 1, ?, 'originals/fixture.png', '2020-01-01', '2020-01-01', ?)`);
+  return fingerprints.map((fingerprint, index) => {
+    const id = `fixture-${index}`;
+    insert.run(id, id, id, fingerprint);
+    return id;
+  });
+}
+
+test('duplicate review matches a brute-force partition for every supported threshold', () => fixture(async ({lib, tools}) => {
+  const hex = value => value.toString(16).padStart(16, '0');
+  const alternating = 0x5555555555555555n;
+  const spread = Array.from({length: 8}, (_, byte) => 1n << BigInt(byte * 8));
+  const masks = [0n, 0n, ...spread, ...spread.map((_, index) => spread.slice(0, index + 1).reduce((a, b) => a | b))];
+  const fingerprints = [
+    ...masks.map(hex),
+    ...Array.from({length: 17}, (_, bits) => hex(alternating ^ ((1n << BigInt(bits)) - 1n))),
+    'ffffffffffffffff', 'zzzzzzzzzzzzzzzz', 'zzzzzzzzzzzzzzzz'
+  ];
+  const ids = insertFingerprints(lib, fingerprints);
+  const distance = (a, b) => /^[0-9a-f]{16}$/.test(a) && /^[0-9a-f]{16}$/.test(b)
+    ? (BigInt(`0x${a}`) ^ BigInt(`0x${b}`)).toString(2).replaceAll('0', '').length : 64;
+  for (let threshold = 1; threshold <= 12; threshold++) {
+    const remaining = new Set(ids.keys()), expected = [];
+    for (const first of remaining) {
+      remaining.delete(first);
+      const component = [first];
+      for (const current of component) {
+        for (const next of remaining) {
+          if (distance(fingerprints[current], fingerprints[next]) > threshold) continue;
+          remaining.delete(next);
+          component.push(next);
+        }
+      }
+      if (component.length > 1) expected.push(component.map(index => ids[index]).sort().join(','));
+    }
+    const {groups} = await tools.duplicates({threshold});
+    assert.deepEqual(groups.map(group => group.members.map(member => member.id).sort().join(',')).sort(), expected.sort(), `threshold ${threshold}`);
+  }
+}));
+
+test('duplicate review keeps candidates beyond 400 distinct fingerprints in a bucket', () => fixture(async ({lib, tools}) => {
+  const crowded = [];
+  for (const band of [6, 7]) {
+    for (let index = 0; index < 401; index++) {
+      const bytes = [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff];
+      bytes[band] = 0;
+      bytes[0] = 0x40 | (index >> 5);
+      bytes[1] = 0x40 | (index & 31);
+      crowded.push(Buffer.from(bytes).toString('hex'));
+    }
+  }
+  const ids = insertFingerprints(lib, ['0000000000000000', ...crowded, '0101010101010000']);
+  const {groups} = await tools.duplicates();
+  const group = groups.find(candidate => candidate.members.some(member => member.id === ids[0]));
+  assert.equal(group?.bits, 6);
+  assert.deepEqual(group.members.map(member => member.id).sort(), [ids[0], ids.at(-1)].sort());
+}));
+
+test('duplicate review finds pairs with zero matching bytes at their distance threshold', async () => {
+  for (const [fingerprint, bits] of [['0101010101010101', 8], ['0303030301010101', 12]]) {
+    await fixture(async ({lib, tools}) => {
+      const ids = insertFingerprints(lib, ['0000000000000000', fingerprint]);
+      assert.deepEqual((await tools.duplicates({threshold: bits - 1})).groups, []);
+      const {groups} = await tools.duplicates({threshold: bits});
+      assert.equal(groups.length, 1);
+      assert.equal(groups[0].bits, bits);
+      assert.deepEqual(groups[0].members.map(member => member.id).sort(), ids);
+    });
+  }
+});
+
+test('duplicate review can return a group larger than the SQLite parameter limit', () => fixture(async ({lib, tools}) => {
+  const count = 33000;
+  lib.db.exec('BEGIN');
+  insertFingerprints(lib, Array(count).fill('0123456789abcdef'));
+  lib.db.exec('COMMIT');
+  const {groups, total} = await tools.duplicates();
+  assert.equal(total, count);
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0].members.length, count);
+  assert.equal(groups[0].bits, 0);
+}));
+
 test('undo changes only edited fields, retaining unrelated metadata enrichment',()=>fixture(async({lib,tools,id})=>{tools.change([id],()=>lib.update(id,{favorite:true}));lib.update(id,{notes:'Written after the favourite action'});tools.history();assert.equal(lib.asset(id).favorite,0);assert.equal(lib.asset(id).notes,'Written after the favourite action');}));
 test('backup never overwrites an existing destination and close waits for a running copy',()=>fixture(async({tools,dir})=>{const existing=path.join(dir,'Existing');fs.mkdirSync(existing);fs.writeFileSync(path.join(existing,'keep.txt'),'keep');await assert.rejects(tools.backup(existing));assert.equal(fs.readFileSync(path.join(existing,'keep.txt'),'utf8'),'keep');const task=tools.backup(path.join(dir,'Second.canvaslibrary'));await tools.close();await task;assert.equal(tools.backingUp,false);}));
 

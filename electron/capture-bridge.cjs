@@ -1,6 +1,7 @@
 const fs=require('node:fs'),path=require('node:path'),net=require('node:net'),crypto=require('node:crypto');const{Readable,Transform}=require('node:stream');const{pipeline}=require('node:stream/promises');const{encodeFrame,frameReader}=require('./framing.cjs');
 const {execFile}=require('node:child_process'),{promisify}=require('node:util');
 const {assertPublicHost}=require('./browser-fetch.cjs');
+const {publicFetch}=require('./public-fetch.cjs');
 const execute=promisify(execFile);
 const extensions={'image/jpeg':'jpg','image/png':'png','image/webp':'webp','image/gif':'gif','image/avif':'avif','image/svg+xml':'svg','image/apng':'png','video/mp4':'mp4','video/x-m4v':'m4v','video/3gpp':'3gp','video/webm':'webm','video/quicktime':'mov','audio/mpeg':'mp3','audio/mp4':'m4a','audio/wav':'wav','application/pdf':'pdf'};
 function clean(value){let name=String(value||'').replace(/[\x00-\x1f/\\:*?"<>|]/g,' ').trim().slice(0,180)||'Web capture';while(Buffer.byteLength(name)>160)name=Array.from(name).slice(0,-1).join('');return name;}
@@ -9,7 +10,13 @@ async function assertFetchable(value,allowPrivate=false){const url=new URL(webUR
 async function guardedFetch(fetcher,value,allowPrivate,options={}){
   let url=await assertFetchable(value,allowPrivate);
   for(let redirects=0;redirects<=5;redirects++){
-    const response=await fetcher(url,{...options,redirect:'manual'});
+    let response;
+    try{response=await fetcher(url,{...options,redirect:'manual'});}
+    catch(error){
+      if(error.message!=='Redirect was cancelled'||options.signal?.aborted)throw error;
+      if(allowPrivate&&fetcher!==fetch)return guardedFetch(fetch,url,true,options);
+      return publicFetch(url,{...options,timeout:300000});
+    }
     const location=response.headers?.get?.('location');
     if([301,302,303,307,308].includes(response.status)&&location){
       await response.body?.cancel?.();

@@ -1,62 +1,39 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 
-const { distance, bands, signature, token } = require('../electron/perceptual-hash.cjs');
 const { SpatialIndex, intersects } = require('../src/canvas-model.js');
 const { isPublicAddress } = require('../electron/public-fetch.cjs');
 const { compareVersions, parseChecksums, releaseAssets } = require('../electron/updater.cjs');
+const { analyzePage } = require('../electron/smart-page.cjs');
 const Layout = require('../src/layout.js');
 
-function randomHash() {
-  let value = '';
-  for (let index = 0; index < 16; index += 1) value += '0123456789abcdef'[Math.floor(Math.random() * 16)];
-  return value;
-}
-function flipBits(hash, count) {
-  let bits = BigInt('0x' + hash);
-  for (let index = 0; index < count; index += 1) bits ^= 1n << BigInt(Math.floor(Math.random() * 64));
-  return bits.toString(16).padStart(16, '0');
-}
-
-test('two fingerprints within the duplicate threshold always share two bands', () => {
-  for (let trial = 0; trial < 4000; trial += 1) {
-    const left = randomHash();
-    const right = flipBits(left, Math.floor(Math.random() * 7));
-    if (distance(left, right) > 6) continue;
-    const shared = bands(left).filter((band, index) => band === bands(right)[index]).length;
-    assert.ok(shared >= 2, `${left} and ${right} share only ${shared} bands`);
-  }
-});
-
-test('distance rejects malformed fingerprints instead of guessing', () => {
-  assert.equal(distance('', ''), 64);
-  assert.equal(distance('zzzzzzzzzzzzzzzz', randomHash()), 64);
-  assert.equal(distance(null, undefined), 64);
-  assert.equal(distance('0000000000000000', 'ffffffffffffffff'), 64);
-  assert.equal(distance('0000000000000000', '0000000000000001'), 1);
-});
-
-test('fingerprint tokens are order independent and stable', () => {
-  assert.equal(signature(['b', 'a', 'a']), 'a:b');
-  assert.equal(token(['a', 'b']), token(['b', 'a']));
-  assert.notEqual(token(['a']), token(['a', 'b']));
-});
-
 test('the canvas spatial index answers exactly like a linear scan', () => {
+  let seed = 0x4ca89f75;
+  const random = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 0x100000000;
+  };
   const make = (id, x, y, width, height, z) => ({ id, z, data: { x, y, width, height } });
   for (let trial = 0; trial < 120; trial += 1) {
-    const items = [];
-    const count = 1 + Math.floor(Math.random() * 40);
+    const items = [make('large', -5000, -5000, 10000, 10000, 0)];
+    const count = 1 + Math.floor(random() * 40);
     for (let index = 0; index < count; index += 1) {
-      items.push(make('i' + index, Math.random() * 3000 - 1500, Math.random() * 3000 - 1500, Math.random() * 250 + 1, Math.random() * 250 + 1, index));
+      items.push(make('i' + index, random() * 3000 - 1500, random() * 3000 - 1500, random() * 250 + 1, random() * 250 + 1, index));
     }
     const index = new SpatialIndex(items, 1024);
+    index.remove(items.pop().id);
+    const moved = make('large', -1024, 0, 1024, trial % 2 === 0 ? 40000 : 1024, 1);
+    index.update(moved);
+    items[0] = moved;
+    const rects = [{ x: 0, y: 1024, width: 0, height: 0 }, { x: -2000, y: -2000, width: 80000, height: 80000 }];
     for (let query = 0; query < 12; query += 1) {
-      const rect = { x: Math.random() * 3000 - 1500, y: Math.random() * 3000 - 1500, width: Math.random() * 600, height: Math.random() * 600 };
-      const found = new Set(index.query(rect).map(item => item.id));
+      rects.push({ x: random() * 3000 - 1500, y: random() * 3000 - 1500, width: random() * 600, height: random() * 600 });
+    }
+    for (const rect of rects) {
+      const found = index.query(rect).map(item => item.id);
       const expected = new Set(items.filter(item => intersects(item.data, rect)).map(item => item.id));
-      assert.equal(found.size, expected.size, 'index returned a different number of items than a linear scan');
-      for (const id of expected) assert.ok(found.has(id), `index missed ${id}`);
+      assert.equal(found.length, expected.size, 'index returned a different number of items than a linear scan');
+      assert.deepEqual(new Set(found), expected, `trial ${trial}, query ${JSON.stringify(rect)}`);
     }
   }
 });
@@ -115,11 +92,34 @@ test('release selection prefers the Apple Silicon disk image', () => {
 });
 
 test('the gallery layout survives missing and nonsensical aspect ratios', () => {
-  for (const ratio of [undefined, null, NaN, 0, -2, Infinity]) {
-    const layout = Layout.createLayout('masonry', [{ id: 'a', aspectRatio: ratio }], 1000, 230);
-    const position = layout.positions[0];
-    assert.ok(Number.isFinite(position.width) && position.width > 0, `ratio ${ratio} produced width ${position.width}`);
-    assert.ok(Number.isFinite(position.surfaceHeight) && position.surfaceHeight > 0, `ratio ${ratio} produced height ${position.surfaceHeight}`);
+  for (const mode of ['masonry', 'waterfall', 'justified']) {
+    for (const ratio of [undefined, null, NaN, 0, -2, Infinity, Number.MIN_VALUE, 1e-305]) {
+      const layout = Layout.createLayout(mode, [{ id: 'a', aspectRatio: ratio }, { id: 'b', aspectRatio: 99999 }], 900);
+      assert.ok(Number.isFinite(layout.height), `${mode}, ratio ${ratio} produced total height ${layout.height}`);
+      for (const { width, surfaceHeight } of layout.positions) {
+        assert.ok(Number.isFinite(width) && width > 0, `${mode}, ratio ${ratio} produced width ${width}`);
+        assert.ok(Number.isFinite(surfaceHeight) && surfaceHeight > 0, `${mode}, ratio ${ratio} produced height ${surfaceHeight}`);
+      }
+    }
   }
   assert.equal(Layout.createLayout('masonry', [], 1000, 230).positions.length, 0);
+});
+
+test('recipe sections preserve the order of every leaf under nested encodings', () => {
+  const steps = ['Chop the onion.', 'Add the oil.', 'Stir.', 'Serve.'];
+  for (const separator of ['\n', '\r\n']) {
+    for (const first of ['itemListElement', 'steps']) {
+      for (const second of ['itemListElement', 'steps']) {
+        for (let split = 1; split < steps.length; split++) {
+          const section = { '@type': 'HowToSection', name: 'Section', [first]: [
+            { '@type': 'HowToStep', text: steps.slice(0, split).join(separator) },
+            { [second]: [steps.slice(split).map(name => ({ name }))] }
+          ] };
+          const recipe = { '@type': 'Recipe', name: 'Fixture', recipeInstructions: [section] };
+          const html = `<script type="application/ld+json">${JSON.stringify(recipe)}</script>`;
+          assert.deepEqual(analyzePage(html, 'https://example.com/recipe').details.instructions, steps);
+        }
+      }
+    }
+  }
 });

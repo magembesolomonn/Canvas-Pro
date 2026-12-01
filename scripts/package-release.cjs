@@ -51,7 +51,7 @@ function verifyNativeHelpers() {
 }
 verifyNativeHelpers();
 execFileSync('/usr/bin/codesign', ['--verify', '--deep', '--strict', bundle], { stdio: 'inherit' });
-for (const file of [path.join(bundle, 'Contents/MacOS/Electron'), path.join(appSource, 'bin/media-tool'), path.join(appSource, 'bin/analysis-tool'), path.join(appSource, 'bin/symbols-tool')]) {
+for (const file of [path.join(bundle, 'Contents/MacOS/Electron'), path.join(appSource, 'bin/media-tool'), path.join(appSource, 'bin/analysis-tool'), path.join(appSource, 'bin/symbols-tool'), path.join(appSource, 'bin/window-shortcuts.node')]) {
   if (execFileSync('/usr/bin/lipo', ['-archs', file], { encoding: 'utf8' }).trim() !== 'arm64') throw new Error('Expected an Apple Silicon binary: ' + file);
 }
 const helperBuild=execFileSync('/usr/bin/otool',['-l',path.join(appSource,'bin/media-tool')],{encoding:'utf8'});const helperMinimum=helperBuild.match(/\bminos\s+(\d+(?:\.\d+)*)/)?.[1];if(!helperMinimum||Number(helperMinimum.split('.')[0])>13)throw new Error('Rebuild media-tool for macOS 13 before packaging.');

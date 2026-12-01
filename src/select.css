@@ -39,15 +39,11 @@
   background: var(--fill-hover, #ffffff0b);
 }
 
-.select:focus-within .select-trigger {
-  outline: 1px solid var(--focus);
-  outline-offset: 2px;
-}
-
-.select-trigger:focus-visible,
+.select:focus-within .select-trigger,
+body.light-mode .select:focus-within .select-trigger,
 .select.is-open .select-trigger {
-  outline: 1px solid var(--focus);
-  outline-offset: 2px;
+  border-color: var(--focus);
+  outline: none;
 }
 
 .select-value {

@@ -511,3 +511,7 @@ The audit removed 1,515 comment tokens and 1,718 physical source lines. It class
 
 - Tautology — 9–11, 38
 - [Decision record](adr/testing.md) — 54–55
+
+## 2026-11-24
+
+The comment inventory returned no entries. This pass removed zero comments and zero physical source lines of comments.

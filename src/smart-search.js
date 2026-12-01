@@ -2,6 +2,8 @@ const SmartSearch=(()=>{
  let worker,modelReady=false,serial=0,pending=new Map(),enabled=localStorage.getItem('local-ai-enabled')!=='false',indexTimer,queryTimer,queryVersion=0;
  let matches=null,matchedQuery='',status='Local search ready',indexing=false,workChanged=false;
  let workerIdleTimer,waitingForVisualRetry=false;
+ let descriptionReady=false;
+ const canIndex=()=>enabled&&(modelReady||descriptionReady);
  const indexingPause=delay=>new Promise(resolve=>setTimeout(resolve,delay));
  function releaseIdleWorker(){
    clearTimeout(workerIdleTimer);
@@ -10,7 +12,7 @@ const SmartSearch=(()=>{
      if(worker&&!indexing&&!pending.size){worker.terminate();worker=null;}
    },60000);
  }
- function call(type,data={}){
+ function call(type,data={},{foreground=false}={}){
    clearTimeout(workerIdleTimer);
    if(!worker){
      worker=new Worker('semantic-worker.js',{type:'module'});
@@ -27,18 +29,20 @@ const SmartSearch=(()=>{
      };
    }
    const id=++serial;
-   return new Promise((resolve,reject)=>{pending.set(id,{resolve,reject,type});worker.postMessage({id,type,...data});});
+   return new Promise((resolve,reject)=>{pending.set(id,{resolve,reject,foreground});worker.postMessage({id,type,...data});});
  }
  function updateStatus(text){status=text;const node=$('#smart-search-status');if(node)node.textContent=text;}
- function start(){
-   if(!enabled)return;
-   modelReady=true;
+ function start(models){
+   for(const model of models){
+     if(model.name==='clip')modelReady=model.ready;
+     if(model.name==='florence-2')descriptionReady=model.ready;
+   }
    wakeIndex();
  }
  function wakeIndex(reason){
-   if(!enabled||!modelReady)return;
+   if(!canIndex())return;
    workChanged=true;
-   if(reason&&indexing&&worker&&[...pending.values()].every(item=>item.type!=='text')){
+   if(reason&&indexing&&worker&&[...pending.values()].every(item=>!item.foreground)){
      worker.terminate();worker=null;
      for(const item of pending.values())item.reject(Error('Background indexing paused'));
      pending.clear();
@@ -47,24 +51,40 @@ const SmartSearch=(()=>{
    if(!indexing)indexTimer=setTimeout(index,120);
  }
  async function index(){
-   if(!enabled||!modelReady||indexing)return;
+   if(!canIndex()||indexing)return;
    indexing=true;
-   let retryAt,modelLoaded=false;
+   let retryAt,descriptionError,modelLoaded=false;
    try{
-     while(enabled&&modelReady){
+     while(canIndex()){
        workChanged=false;
-       const work=await api.smartNextWork();
-       if(!enabled||!modelReady)break;
+       const work=await api.smartNextWork({visual:modelReady,description:descriptionReady&&!descriptionError});
+       if(!canIndex())break;
        if(workChanged)continue;
        if(work.paused){
          const reason={manual:'manually',battery:'while on battery power',thermal:'while the Mac cools down',active:'until the Mac is idle'}[work.paused];
-         updateStatus('Background indexing paused '+reason+' · visual search available');
+         updateStatus('Background indexing paused '+reason);
          break;
+       }
+       if(work.captionId){
+         updateStatus('Naming files locally…');
+         let caption;
+         try{({caption}=await call('caption',{assetId:work.captionId}));}
+         catch(error){
+           if(!canIndex()||workChanged)continue;
+           if(error.message!=='No preview available'){
+             descriptionError=error;
+             continue;
+           }
+         }
+         if(!canIndex()||workChanged)continue;
+         await api.smartCaption(work.captionId,caption||'');
+         if(!workChanged)await indexingPause(work.delay);
+         if(!work.ids||workChanged)continue;
        }
        if(!work.ids){
          retryAt=work.retryAt;
          waitingForVisualRetry=!!retryAt;
-         updateStatus(retryAt?'Some images could not be indexed · waiting to retry':'Visual search ready · files stay on this Mac');
+         updateStatus(descriptionError?'File naming paused: '+descriptionError.message:retryAt?'Some images could not be indexed · waiting to retry':'Local models ready · files stay on this Mac');
          break;
        }
        waitingForVisualRetry=false;
@@ -94,13 +114,13 @@ const SmartSearch=(()=>{
    }finally{
      indexing=false;
      releaseIdleWorker();
-     if(enabled&&modelReady){
+     if(canIndex()){
        if(workChanged)wakeIndex();
        else if(retryAt)indexTimer=setTimeout(index,Math.max(0,retryAt-Date.now()));
      }
    }
  }
- function stop(){enabled=false;localStorage.setItem('local-ai-enabled','false');modelReady=false;workChanged=true;clearTimeout(indexTimer);clearTimeout(workerIdleTimer);for(const item of pending.values())item.reject(Error('Visual search paused'));pending.clear();worker?.terminate();worker=null;render();updateStatus('Visual search off · text and automatic tags remain searchable');}
+ function stop(){enabled=false;localStorage.setItem('local-ai-enabled','false');workChanged=true;clearTimeout(indexTimer);clearTimeout(workerIdleTimer);for(const item of pending.values())item.reject(Error('Local models paused'));pending.clear();worker?.terminate();worker=null;render();updateStatus('Local models off · text and automatic tags remain searchable');}
   function schedule(){
   clearTimeout(queryTimer);
   const query=$('#search').value.trim();
@@ -152,7 +172,7 @@ const SmartSearch=(()=>{
   {name:'clip',title:'Visual similarity',size:'156 MB',icon:'sparkles',
    detail:'Powers Find similar and tag suggestions by comparing images with CLIP vectors.'},
   {name:'florence-2',title:'Description',size:'266 MB',icon:'text',
-   detail:'Writes a caption on demand when you ask for tag suggestions: it can name a file and seed its tags.'},
+   detail:'Names files with generic filenames during background indexing and helps suggest tags.'},
   {name:'text',title:'Text understanding',size:'built into macOS',icon:'book',builtin:true,
    detail:'Understands a whole sentence in your documents and notes, so you can search in your own words.'}];
  const modelRows=new Map();
@@ -182,12 +202,16 @@ const SmartSearch=(()=>{
   button.disabled=!!state.ready;
   button.textContent=state.ready?'Installed':state.state==='failed'?'Retry download':'Download';
  };
- Promise.all(MODELS.map(model=>api.modelState(model.name))).then(states=>states.forEach(paintModel));
+ Promise.all(MODELS.map(model=>api.modelState(model.name))).then(states=>{
+   states.forEach(paintModel);
+   start(states);
+   if(enabled&&!canIndex())updateStatus('Local model download needed');
+ }).catch(()=>{});
  modelsSection.append(modelsLabel,modelsBox);
  $('#settings-local-intelligence').after(modelsSection);
  box.append(statusHeading,progress,modelStatus,actions,idleLabel);$('#settings-local-intelligence').append(box);
  api.onSmartWork(wakeIndex);
- api.onModelProgress(model=>{paintModel(model);updateStatus(model.state==='downloading'?('Downloading '+(model.model||model.name)+' · '+Math.round(model.bytes/Math.max(1,model.total)*100)+'%'):model.error||status);});
+ api.onModelProgress(model=>{paintModel(model);if(model.state==='ready')start([model]);updateStatus(model.state==='downloading'?('Downloading '+(model.model||model.name)+' · '+Math.round(model.bytes/Math.max(1,model.total)*100)+'%'):model.error||status);});
  api.onSmartChanged(({id,smart,name})=>{const a=assetById.get(id);if(!a)return;a.smart=smart;if(name&&name!==a.name){a.name=name;const card=mounted.get(id);const label=card?.querySelector('.card-name');if(label)label.textContent=name;card?.setAttribute('aria-label',name);}a.searchText=SmartCards.enrichSearch(a);if(SmartCards.isNote(a)){const card=mounted.get(id),surface=card?.querySelector('.card-surface');if(surface&&!surface.querySelector('.smart-note-card')){surface.querySelector('img,.file-placeholder')?.remove();surface.prepend(SmartCards.fileVisual(a));layoutDirty=true;scheduleGallery();}}const active=document.activeElement;
  if(selected===id&&!active?.matches('input,textarea,select,[contenteditable=true]')&&!active?.closest('.select')&&!AppSelect.anyOpen())scheduleInspector();});
  const activity=el('div','ai-activity-row');
@@ -218,23 +242,20 @@ const SmartSearch=(()=>{
    return state&&(state.running||indexing)?4000:15000;
  }
  schedulePoll(750);
- setTimeout(()=>api.modelState('clip').then(model=>{
-   if(enabled){if(model.ready)setTimeout(start,1500);else updateStatus('Local model download needed');}
- }).catch(()=>{}),500);
  }
  async function setEnabled(value){
   if(value===enabled)return enabled;
   if(!value){stop();return false;}
-  const model=await api.modelState('clip');
-  if(!model.ready){notify('Download the local model first.');return enabled;}
-  enabled=true;localStorage.setItem('local-ai-enabled','true');start();updateActivityLabel();return enabled;
+  const models=await Promise.all(['clip','florence-2'].map(name=>api.modelState(name)));
+  if(!models.some(model=>model.ready)){notify('Download a local model first.');return enabled;}
+  enabled=true;localStorage.setItem('local-ai-enabled','true');start(models);updateActivityLabel();return enabled;
  }
  async function ensureVisualModel(){
   const model=await api.modelState('clip');
   if(model.ready)return true;
   notify('Downloading the local visual model…');
   const next=await api.modelDownload('clip');
-  if(next&&next.ready){enabled=true;localStorage.setItem('local-ai-enabled','true');start();updateActivityLabel();}
+  if(next&&next.ready){enabled=true;localStorage.setItem('local-ai-enabled','true');start([next]);updateActivityLabel();}
   return !!(next&&next.ready);
  }
  function libraryTags(){
@@ -249,10 +270,9 @@ const SmartSearch=(()=>{
   return sum;
  }
  async function describe(asset){
-  if(!enabled){notify('Turn on local intelligence in Settings → Search first.');return '';}
   const model=await api.modelState('florence-2');
-  if(!model.ready){notify('Download the description model in Settings → Search first.');return '';}
-  const {caption}=await call('caption',{assetId:asset.id});
+  if(!enabled||!model.ready)return '';
+  const {caption}=await call('caption',{assetId:asset.id},{foreground:true});
   const text=String(caption||'').trim();
   if(!text)return '';
   await api.smartCaption(asset.id,text);
@@ -263,29 +283,37 @@ const SmartSearch=(()=>{
   }
   return text;
  }
- async function suggestTags(asset,onTags){
-  if(!enabled||!modelReady){onTags([],'Turn on local intelligence in Settings → Search to get tag suggestions.');return;}
+ async function suggestTags(asset){
+  const disabled={message:'Turn on Semantic search in Search & models to get tag suggestions.',setup:true};
   try{
-   const {vector}=await call('image',{assetId:asset.id});
-   if(!vector){onTags([],'A preview is not available for this file yet.');return;}
-   const described=String(asset.smart?.caption||'').toLowerCase().match(/[a-z]{3,}/g)?.slice(0,14)||[];
-   const candidates=[...new Set([...described,...libraryTags(),...TAG_VOCABULARY])].filter(tag=>tag&&tag.length<=40).slice(0,80);
+   const model=await api.modelState('clip');
+   if(!model.ready)return {message:model.state==='downloading'?'The visual model is downloading. Try again when it’s installed.':'Download the visual model in Search & models to get tag suggestions.',setup:true};
+   if(!enabled)return disabled;
+   const {vector}=await call('image',{assetId:asset.id},{foreground:true});
+   if(!vector)return {message:'A preview is not available for this file yet.'};
+   const caption=asset.smart?.caption||await describe(asset).catch(error=>{console.error('Description failed',error);return '';});
+   if(!enabled)return disabled;
+   const described=String(caption).toLowerCase().match(/[a-z]{3,}/g)?.slice(0,14)||[];
+   const existing=new Set(asset.tags.map(tag=>tag.toLowerCase()));
+   const candidates=[...new Set([...described,...libraryTags(),...TAG_VOCABULARY])].filter(tag=>tag&&tag.length<=40&&!existing.has(tag.toLowerCase())).slice(0,80);
    const vectors=[];
    const batch=8;
    for(let i=0;i<candidates.length;i+=batch){
     const slice=candidates.slice(i,i+batch);
-    const part=await Promise.all(slice.map(text=>call('text',{text}).then(r=>r?.vector||null).catch(()=>null)));
+    const part=await Promise.all(slice.map(text=>call('text',{text},{foreground:true}).then(result=>result.vector)));
     vectors.push(...part);
    }
    const scored=candidates.map((tag,index)=>({tag,score:similarity(vector,vectors[index])}))
     .filter(item=>item.score>=0.2)
     .sort((a,b)=>b.score-a.score)
     .slice(0,10);
-   onTags(scored.map(item=>item.tag));
+   return {tags:scored.map(item=>item.tag)};
   }catch(error){
+   if(!enabled)return disabled;
+   if(error.message==='No preview available')return {message:'A preview is not available for this file yet.'};
    console.error('Tag suggestions failed',error);
-   onTags([],'Could not suggest tags for this file yet.');
+   return {message:'Could not suggest tags for this file. Click Suggest tags to try again.'};
   }
  }
- return{init,schedule,includes,call,start,resultIds,setEnabled,ensureVisualModel,suggestTags,describe,get status(){return enabled?status:'Visual search is turned off.';},get enabled(){return enabled;},get visualModelReady(){return modelReady;}};
+ return{init,schedule,includes,call,start,resultIds,setEnabled,ensureVisualModel,suggestTags,get status(){return enabled?status:'Visual search is turned off.';},get enabled(){return enabled;},get visualModelReady(){return modelReady;}};
 })();

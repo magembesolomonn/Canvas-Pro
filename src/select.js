@@ -208,7 +208,6 @@ const AppSelect=(()=>{
     render();
    },
    setOptions(options){state.options=options||[];render();},
-   setPlaceholder(text){state.placeholder=text;renderValue();},
    open:openList,
    close:closeList,
    position,

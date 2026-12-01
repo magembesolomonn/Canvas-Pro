@@ -23,7 +23,7 @@ const {SmartIndex}=require('./smart-index.cjs');
 const {LocalModel}=require('./local-model.cjs');
 const { CaptureBridge } = require('./capture-bridge.cjs');
 const {YtDlp}=require('./yt-dlp.cjs');
-const {contextTemplate}=require('./file-menu.cjs');
+const {contextTemplate,displayTemplate}=require('./file-menu.cjs');
 const {ImportQueue}=require('./import-queue.cjs');
 const {Workbench}=require('./workbench.cjs');
 const {hashFile}=require('./perceptual-hash.cjs');
@@ -67,13 +67,14 @@ function drainOpenFiles(){
  importPaths(paths,null).catch(error=>console.error('Open with Canvas Pro:',error.message));
 }
 app.on('open-file',(event,file)=>{event.preventDefault();pendingOpenFiles.push(file);drainOpenFiles();});
-let previewZoomActive=false;
 let canvasDirty=false;const canvasFlushWaiters=new Map();
 function flushWorkspaces(){if(!canvasDirty||!win||win.isDestroyed())return Promise.resolve();const token=crypto.randomUUID();return new Promise((resolve,reject)=>{const timer=setTimeout(()=>{canvasFlushWaiters.delete(token);reject(new Error('Workspace changes could not be saved. Please retry before closing.'));},8000);canvasFlushWaiters.set(token,{resolve:()=>{clearTimeout(timer);resolve();},reject:error=>{clearTimeout(timer);reject(error);}});win.webContents.send('canvas-flush-request',token);});}
 app.on('second-instance',()=>{if(app.isReady())ensureWindow();});
 const thumbPending = new Map();
-const thumbnailMisses = new Set();
-const dimensionPending = new Set();
+const thumbnailMisses = new Map();
+const dimensionPending = new Map();
+const dimensionQueue = [];
+let dimensionActive = 0;
 let thumbnailActive = 0;
 const thumbnailQueue = [];
 let visibleThumbnails=null;
@@ -95,6 +96,10 @@ function setVisibleThumbnails(ids){
   }
 }
 function pumpThumbnails() { if(thumbnailActive >= 2 || !thumbnailQueue.length)return;const job=thumbnailQueue.shift();thumbnailActive++;Promise.resolve().then(job.task).then(job.resolve,job.reject).finally(()=>{thumbnailActive--;pumpThumbnails();});pumpThumbnails(); }
+function noteThumbnailMiss(key) {
+  thumbnailMisses.set(key,Date.now()+5*60*1000);
+  if(thumbnailMisses.size>4096)thumbnailMisses.delete(thumbnailMisses.keys().next().value);
+}
 function sendProgress(value) { if (win && !win.isDestroyed()) win.webContents.send('import-progress', value); }
 const previewSizes=new Set([960,1800,3200,4096]);
 const rasterThumbnail=/^(png|jpe?g|jfif|jpe|insp|webp|avif|gif|bmp|heic|heif|tiff?|jxl|jpegxl)$/;
@@ -141,16 +146,35 @@ async function generateCompactThumbnail(file,base,ext){
     await fs.promises.rm(temp,{force:true}).catch(()=>{});
   }
 }
-async function rememberDimensions(id,file){
-  if(dimensionPending.has(id))return null;
-  dimensionPending.add(id);
+function rememberDimensions(id,file){
+  if(dimensionPending.has(id))return dimensionPending.get(id);
+  const pending=new Promise(resolve=>{
+    dimensionQueue.push({id,file,resolve});
+    pumpDimensions();
+  }).finally(()=>dimensionPending.delete(id));
+  dimensionPending.set(id,pending);
+  return pending;
+}
+function pumpDimensions(){
+  while(dimensionActive<2&&dimensionQueue.length){
+    const {id,file,resolve}=dimensionQueue.shift();
+    dimensionActive++;
+    readDimensions(id,file).then(resolve).finally(()=>{
+      dimensionActive--;
+      pumpDimensions();
+    });
+  }
+}
+async function readDimensions(id,file){
   try{
+    if(library.deleting.has(id))return null;
+    const asset=library.asset(id);
+    if(asset.width&&asset.height)return {width:asset.width,height:asset.height};
     const {stdout}=await run('/usr/bin/sips',['-g','pixelWidth','-g','pixelHeight',file],{timeout:15000,maxBuffer:1024*1024});
     const width=Number((/pixelWidth:\s*(\d+)/i.exec(stdout)||[])[1]);
     const height=Number((/pixelHeight:\s*(\d+)/i.exec(stdout)||[])[1]);
     if(width>0&&height>0){library.setDimensions(id,width,height);return {width,height};}
   }catch{  }
-  finally{dimensionPending.delete(id);}
   return null;
 }
 async function rememberImportDimensions(ids){
@@ -177,7 +201,9 @@ async function thumbnail(id,full=false,gallery=false,detail=null) {
   if(fs.existsSync(prefix+'.art.jpg'))return prefix+'.art.jpg';
   if(fs.existsSync(prefix+'.poster.jpg'))return prefix+'.poster.jpg';
   const cacheKey=id+(detail?':detail-'+detail:full?':preview':'');
-  if(thumbnailMisses.has(cacheKey))return compact&&fs.existsSync(target)?target:null;
+  const retryAfter=thumbnailMisses.get(cacheKey);
+  if(retryAfter>Date.now())return compact&&fs.existsSync(target)?target:null;
+  if(retryAfter)thumbnailMisses.delete(cacheKey);
   if(gallery&&visibleThumbnails&&!visibleThumbnails.has(id))return null;
   if(thumbPending.has(cacheKey)){
     if(!gallery){
@@ -194,8 +220,7 @@ async function thumbnail(id,full=false,gallery=false,detail=null) {
         return generated;
       }
       catch{
-        thumbnailMisses.add(cacheKey);
-        if(thumbnailMisses.size>4096)thumbnailMisses.delete(thumbnailMisses.values().next().value);
+        noteThumbnailMiss(cacheKey);
         return fs.existsSync(target)?target:null;
       }
     }
@@ -227,8 +252,7 @@ async function thumbnail(id,full=false,gallery=false,detail=null) {
       await run('/usr/bin/sips',['-s','format','png','-Z',full?'1800':'600',file,'--out',target],{timeout:15000,maxBuffer:1024*1024});
       if(fs.existsSync(target))return target;
     }catch{}
-    thumbnailMisses.add(cacheKey);
-    if(thumbnailMisses.size>4096)thumbnailMisses.delete(thumbnailMisses.values().next().value);
+    noteThumbnailMiss(cacheKey);
     return null;
   },id,gallery,cacheKey).finally(()=>thumbPending.delete(cacheKey));
   thumbPending.set(cacheKey,promise);return promise;
@@ -419,15 +443,49 @@ function saveWindowBounds(){
  try{fs.mkdirSync(path.dirname(windowStatePath()),{recursive:true});fs.writeFileSync(windowStatePath(),JSON.stringify(bounds));}catch(error){}
 }
 function scheduleWindowBoundsSave(){clearTimeout(windowStateTimer);windowStateTimer=setTimeout(saveWindowBounds,400);}
+const unfilledBounds=new WeakMap();
+function toggleWindowFill(target){
+  if(!target||target.isDestroyed()||target.isFullScreen())return;
+  const bounds=target.getBounds();
+  const area=screen.getDisplayMatching(bounds).workArea;
+  if(['x','y','width','height'].every(key=>bounds[key]===area[key])){
+    const previous=unfilledBounds.get(target);
+    if(previous)target.setBounds(previous);
+    return;
+  }
+  unfilledBounds.set(target,bounds);
+  target.setBounds(area);
+}
+function zoomMenuItem(id,label,accelerator,direction){
+  return {id,label,accelerator,click:(_item,target)=>{
+    if(target&&target===win)target.webContents.send('view-zoom',direction);
+    else if(target?.webContents){
+      const contents=target.webContents;
+      contents.setZoomLevel(direction?contents.getZoomLevel()+direction:0);
+    }
+  }};
+}
 function createWindow() {
   const appearance=appearanceState();
   win = new BrowserWindow({ ...savedWindowBounds(), minWidth: 760, minHeight: 600, show: testMode, title: 'Canvas Pro', backgroundColor: appearance.dark?'#0a0a0a':'#ffffff', transparent: false, titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 22, y: 22 }, webPreferences: { preload: path.join(__dirname, 'preload.cjs'), autoplayPolicy: 'no-user-gesture-required', contextIsolation: true, nodeIntegration: false, sandbox: true } });
-  previewZoomActive=false;
-  win.webContents.on('before-input-event',(_event,input)=>{
-    win.webContents.setIgnoreMenuShortcuts(previewZoomActive&&(input.meta||input.control)&&['+','=','-','0'].includes(input.key));
+  win.webContents.on('before-input-event',(event,input)=>{
+    if(input.type==='keyDown'&&input.meta&&input.shift&&!input.control&&!input.alt&&input.code==='KeyF'){
+      event.preventDefault();
+      if(!input.isAutoRepeat)toggleWindowFill(win);
+      return;
+    }
+    win.webContents.setIgnoreMenuShortcuts((input.meta||input.control)&&!input.alt&&['+','=','-','_','0'].includes(input.key));
   });
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   const target=win;
+  if(process.platform==='darwin'){
+    const addonPath=path.join(__dirname,'../bin/window-shortcuts.node');
+    if(fs.existsSync(addonPath)){
+      const shortcuts=require(addonPath);
+      shortcuts.install(target.getNativeWindowHandle(),()=>toggleWindowFill(target));
+      target.once('closed',()=>shortcuts.uninstall());
+    }
+  }
   if(!testMode)target.once('ready-to-show',()=>{if(!target.isDestroyed())target.show();});
   target.on('focus',()=>{if(!target.isDestroyed())target.webContents.send('window-focus-changed',true);});
   target.on('blur',()=>{if(!target.isDestroyed())target.webContents.send('window-focus-changed',false);});
@@ -680,10 +738,13 @@ app.whenReady().then(async () => {
     if(testMode)global.floatingWindow=floatingWindow;
     return {opened:true};
   });
-  ipcMain.handle('update-check',event=>{trusted(event);return getUpdater().check();});
+  ipcMain.handle('update-check',(event,background)=>{
+    trusted(event);
+    if(background===true&&(!app.isPackaged||testMode))return null;
+    return getUpdater().check();
+  });
   ipcMain.handle('update-download',event=>{trusted(event);return getUpdater().download();});
   ipcMain.handle('update-install',event=>{trusted(event);return getUpdater().install();});
-  ipcMain.handle('show-emoji-picker',event=>{trusted(event);if(process.platform==='darwin'){win.focus();app.showEmojiPanel();}});
   ipcMain.handle('canvas-create',(event,name)=>{trusted(event);return canvasStore.create(name);});
   ipcMain.handle('canvas-get',(event,id)=>{trusted(event);return canvasStore.get(id);});
   ipcMain.handle('canvas-rename',(event,id,name)=>{trusted(event);return canvasStore.rename(id,name);});
@@ -692,10 +753,6 @@ app.whenReady().then(async () => {
   ipcMain.handle('canvas-add-collection',(event,id,name,point)=>{trusted(event);return canvasStore.addCollection(id,name,point);});
   ipcMain.handle('canvas-menu',(event,id)=>{trusted(event);const board=canvasStore.summary(id);const menu=Menu.buildFromTemplate([{label:board.name,enabled:false},{type:'separator'},{id:'icon',label:'Choose Icon…',click:()=>win.webContents.send('context-action',{action:'choose-icon',key:'canvas:'+id})},{id:'rename',label:'Rename Canvas…',click:()=>win.webContents.send('context-action',{action:'canvas-rename',boardId:id})},{id:'delete',label:'Delete Canvas…',click:()=>win.webContents.send('context-action',{action:'canvas-delete',boardId:id})}]);if(testMode){global.canvasBoardMenu=menu;return;}menu.popup({window:win});});
   ipcMain.handle('canvas-remove',async(event,id)=>{trusted(event);const board=canvasStore.summary(id);const answer=await dialog.showMessageBox(win,{type:'question',message:'Delete “'+board.name+'”?',detail:'This removes the canvas layout, text and shapes. Its library files and collections stay intact.',buttons:['Cancel','Delete Canvas'],defaultId:0,cancelId:0});return answer.response===1?canvasStore.remove(id):{cancelled:true};});
-  ipcMain.on('preview-zoom-active',(event,active)=>{
-    trusted(event);previewZoomActive=active===true;
-    if(!previewZoomActive)event.sender.setIgnoreMenuShortcuts(false);
-  });
   ipcMain.on('canvas-dirty',(event,dirty)=>{trusted(event);canvasDirty=!!dirty;});
   ipcMain.on('canvas-flushed',(event,token,error)=>{trusted(event);const pending=canvasFlushWaiters.get(token);if(!pending)return;canvasFlushWaiters.delete(token);if(error)pending.reject(new Error(String(error)));else{canvasDirty=false;pending.resolve();}});
   ipcMain.handle('canvas-clipboard-write',(event,items)=>{trusted(event);if(!Array.isArray(items)||items.length>10000)throw new Error('Invalid canvas selection.');const buffer=Buffer.from(JSON.stringify(items.map(normalizeCanvasItem)));if(buffer.length>5*1024*1024)throw new Error('Copy fewer canvas items at once.');return clipboard.writeText('CanvasProItems\n'+buffer.toString('utf8'));});
@@ -748,8 +805,8 @@ app.whenReady().then(async () => {
     if(op==='retry-index'){
       thumbnailMisses.clear();
       const rows=data.ids?data.ids.map(id=>({id,retryNative:1})):library.db.prepare(
-        "SELECT s.id,json_extract(s.summary,'$.state')='unavailable' AS retryNative FROM asset_analysis s JOIN assets a ON a.id=s.id WHERE a.trash=0 AND (json_extract(s.summary,'$.state')='unavailable' OR json_extract(s.summary,'$.visualRetry') IS NOT NULL)").all();
-      const retry=library.db.prepare("UPDATE asset_analysis SET version=CASE WHEN ? THEN 0 ELSE version END,summary=json_remove(summary,'$.visualRetry','$.visualAttempts') WHERE id=?");
+        "SELECT s.id,json_extract(s.summary,'$.state')='unavailable' AS retryNative FROM asset_analysis s JOIN assets a ON a.id=s.id WHERE a.trash=0 AND (json_extract(s.summary,'$.state')='unavailable' OR json_extract(s.summary,'$.visualRetry') IS NOT NULL OR json_extract(s.summary,'$.captionUnavailable') IS NOT NULL)").all();
+      const retry=library.db.prepare("UPDATE asset_analysis SET version=CASE WHEN ? THEN 0 ELSE version END,summary=json_remove(summary,'$.visualRetry','$.visualAttempts','$.captionUnavailable') WHERE id=?");
       for(const {id,retryNative} of rows){
         library.asset(id);retry.run(Number(!!retryNative),id);
         if(retryNative)smartIndex.queue.add(id);
@@ -775,7 +832,12 @@ app.whenReady().then(async () => {
   let latestSearchToken=0;
   ipcMain.handle('smart-search',(event,query,vector,token)=>{trusted(event);const mine=Number.isFinite(token)?Number(token):++latestSearchToken;if(mine>latestSearchToken)latestSearchToken=mine;return smartIndex.search(String(query).slice(0,500),vector,()=>mine!==latestSearchToken);});
   ipcMain.handle('smart-caption',(event,id,text)=>{trusted(event);return smartIndex.caption(String(id),String(text||''));});
-  ipcMain.handle('smart-next-work',event=>{trusted(event);return {...smartIndex.nextVisualWork(),delay:canAccelerateIndex()?250:650};});
+  ipcMain.handle('smart-next-work',(event,{visual,description}={})=>{
+    trusted(event);
+    const paused=smartIndex.paused?'manual':smartIndex.powerPause;
+    if(paused)return {paused};
+    return {...(visual?smartIndex.nextVisualWork():{}),captionId:description?smartIndex.nextCaptionWork():undefined,delay:canAccelerateIndex()?250:650};
+  });
   ipcMain.handle('smart-vector-skip',(event,id)=>{trusted(event);return smartIndex.deferVisual(id);});
   ipcMain.handle('smart-vector',(event,id,vector)=>{trusted(event);return smartIndex.put(id,{vector});});
   ipcMain.handle('link-reader',(event,id)=>{trusted(event);return bookmarks.reader(id);});
@@ -838,13 +900,19 @@ app.whenReady().then(async () => {
   ipcMain.handle('share-files',(event,ids)=>{trusted(event);const records=checkedAssets(ids);const sharingItem={filePaths:records.map(a=>library.file(a.id))};const menu=new ShareMenu(sharingItem);menu.popup({browserWindow:win});});
   ipcMain.handle('open-file',async(event,id)=>{trusted(event);const error=await shell.openPath(library.file(id));if(error)throw new Error(error);});
   ipcMain.handle('copy-source',(event,id)=>{trusted(event);const url=library.asset(id).url;if(!/^https?:\/\//i.test(url))throw new Error('No web source is saved for this file.');return clipboard.writeText(url);});
-  ipcMain.handle('file-context-menu',(event,ids,currentCollection)=>{
+  ipcMain.handle('file-context-menu',(event,ids,currentCollection,display)=>{
     trusted(event);
-    const records=checkedAssets(ids).map(a=>({...a,tags:JSON.parse(a.tags),folders:JSON.parse(a.folders)}));
-    const template=contextTemplate({assets:records,folders:library.folders(),canvases:canvasStore.list(),currentCollection,platform:process.platform,paths:records.flatMap(a=>{try{return [library.file(a.id)];}catch{return [];}})},payload=>{if(win&&!win.isDestroyed())win.webContents.send('context-action',payload);});
+    const dispatch=payload=>{if(win&&!win.isDestroyed())win.webContents.send('context-action',payload);};
+    const records=Array.isArray(ids)&&ids.length===0?[]:checkedAssets(ids).map(a=>({...a,tags:JSON.parse(a.tags),folders:JSON.parse(a.folders)}));
+    const template=records.length?contextTemplate({assets:records,folders:library.folders(),canvases:canvasStore.list(),currentCollection,display,platform:process.platform,paths:records.flatMap(a=>{try{return [library.file(a.id)];}catch{return [];}})},dispatch):displayTemplate(display,dispatch);
     const menu=Menu.buildFromTemplate(template);if(testMode){global.canvasFileMenu=menu;return template.map(item=>({id:item.id,label:item.label,role:item.role,submenu:item.submenu?.map(sub=>({label:sub.label,type:sub.type}))}));}menu.popup({window:win});
   });
   ipcMain.handle('collection-context-menu',(event,name)=>{trusted(event);if(!library.folders().includes(name))throw new Error('Collection not found.');const menu=Menu.buildFromTemplate([{label:name,enabled:false},{type:'separator'},{label:'Add to Canvas…',click:()=>win.webContents.send('context-action',{action:'canvas-collection',name})},{label:'Choose Icon…',click:()=>win.webContents.send('context-action',{action:'choose-icon',key:'folder:'+library.folderRecords().find(f=>f.name===name).id})},{label:'Rename Collection…',click:()=>win.webContents.send('context-action',{action:'rename-collection',name})},{label:'Remove Collection…',click:()=>win.webContents.send('context-action',{action:'delete-collection',name})}]);if(testMode){global.canvasCollectionMenu=menu;return;}menu.popup({window:win});});
+  ipcMain.handle('move-collection',(event,id,targetId,after)=>{
+    trusted(event);
+    if(typeof id!=='string'||typeof targetId!=='string'||typeof after!=='boolean')throw new Error('Invalid collection move.');
+    return library.moveFolder(id,targetId,after);
+  });
   function tagAssetIds(name){return library.db.prepare('SELECT DISTINCT a.id FROM assets a,json_each(a.tags) WHERE value=?').all(name).map(row=>row.id);}
   ipcMain.handle('tag-context-menu',(event,name)=>{trusted(event);if(typeof name!=='string'||!name)throw new Error('Tag not found.');const template=[{label:name,enabled:false},{type:'separator'},{label:'Rename Tag…',click:()=>win.webContents.send('context-action',{action:'tag-rename',name})},{label:'Remove Tag…',click:()=>win.webContents.send('context-action',{action:'tag-delete',name})}];const menu=Menu.buildFromTemplate(template);if(testMode){global.canvasTagMenu=menu;return template.map(item=>({id:item.id,label:item.label}));}menu.popup({window:win});});
   ipcMain.handle('rename-tag',(event,oldName,newName)=>{trusted(event);const name=String(oldName||'').trim();if(!name)throw new Error('Tag not found.');const ids=tagAssetIds(name);if(!ids.length)throw new Error('Tag not found.');workbench.change(ids,()=>library.renameTag(name,String(newName||'').trim()),'Rename tag');return {renamed:ids.length};});
@@ -990,7 +1058,17 @@ app.whenReady().then(async () => {
     appMenu,
     { label: 'File', submenu: [{label:'New Library…',click:()=>changeLibrary('new')},{label:'Open Library…',click:()=>changeLibrary('open')},{type:'separator'},{ label: 'Import files…', accelerator: 'CmdOrCtrl+O', click: () => openImportWindow().catch(error=>console.error('Import menu:',error.message)) }, { label: 'Show library folder', click: () => shell.openPath(library.root) }, {type:'separator'},{ role: 'close' }] },
     {label:'Edit',submenu:[{label:'Undo',accelerator:'CmdOrCtrl+Z',click:()=>win?.webContents.send('history-command',false)},{label:'Redo',accelerator:'CmdOrCtrl+Shift+Z',click:()=>win?.webContents.send('history-command',true)},{type:'separator'},{role:'cut'},{role:'copy'},{role:'paste'},{role:'selectAll'}]},
-    {label:'View',submenu:[{label:'Infinite Canvas',accelerator:'Alt+O',click:()=>{try{win?.webContents.executeJavaScript('window.toggleInfiniteCanvas?.()').catch(()=>{});}catch{}}},{type:'separator'},{role:'reload'},{role:'forceReload'},{role:'toggleDevTools'},{type:'separator'},{role:'resetZoom'},{role:'zoomIn'},{role:'zoomOut'},{type:'separator'},{role:'togglefullscreen'}]},
+    {label:'View',submenu:[
+      {label:'Infinite Canvas',accelerator:'Alt+O',click:()=>{try{win?.webContents.executeJavaScript('window.toggleInfiniteCanvas?.()').catch(()=>{});}catch{}}},
+      {type:'separator'},{role:'reload'},{role:'forceReload'},{role:'toggleDevTools'},
+      {type:'separator'},
+      zoomMenuItem('reset-view-zoom','Reset Zoom','CmdOrCtrl+0',0),
+      zoomMenuItem('zoom-view-in','Zoom In','CmdOrCtrl+Plus',1),
+      zoomMenuItem('zoom-view-out','Zoom Out','CmdOrCtrl+-',-1),
+      {type:'separator'},
+      {id:'fill-window',label:'Fill Window',accelerator:'CmdOrCtrl+Shift+F',click:(_item,target)=>toggleWindowFill(target)},
+      {role:'togglefullscreen'}
+    ]},
     { role: 'windowMenu' },
     { label: 'Help', role: 'help', submenu: [
       { label: 'Keyboard Shortcuts', accelerator: 'CmdOrCtrl+/', click: () => win?.webContents.send('show-shortcuts') },

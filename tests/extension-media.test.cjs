@@ -22,16 +22,15 @@ function fakeDocument({scripts=[],videos=[],meta={},links=[]}={}){
 }
 function videoElement(){return {nodeType:1,tagName:'VIDEO',parentElement:null,querySelectorAll:()=>[]};}
 
-test('a Twitter picture is asked for at its original size',()=>{
-  const url=originalImage('https://pbs.twimg.com/media/Abc123.jpg?format=jpg&name=small');
-  assert.equal(url,'https://pbs.twimg.com/media/Abc123.jpg?format=jpg&name=orig');
-  const medium=originalImage('https://pbs.twimg.com/media/Abc123.jpg?format=jpg&name=medium');
-  assert.equal(medium,'https://pbs.twimg.com/media/Abc123.jpg?format=jpg&name=orig');
-});
-
-test('an original Twitter picture is left alone',()=>{
-  const url=originalImage('https://pbs.twimg.com/media/Abc123.jpg?format=jpg&name=orig');
-  assert.equal(url,'https://pbs.twimg.com/media/Abc123.jpg?format=jpg&name=orig');
+test('upgrading Twitter pictures changes only the size and is idempotent', () => {
+ for (const format of ['jpg', 'png', 'webp']) {
+  for (const name of ['thumb', 'small', 'medium', 'large', '4096x4096', 'orig']) {
+   const url = `https://pbs.twimg.com/media/Abc123.${format}?format=${format}&name=${name}&other=value`;
+   const result = originalImage(url);
+   assert.equal(result, url.replace(`name=${name}`, 'name=orig'));
+   assert.equal(originalImage(result), result);
+  }
+ }
 });
 
 test('other sites keep their own address',()=>{
@@ -94,14 +93,16 @@ test('an og:video page resolves without structured data',()=>{
  assert.equal(item.poster,'https://cdn.example.com/page.jpg');
 });
 
-test('segment playlists and blob addresses are never treated as a file',()=>{
- global.document=fakeDocument({
-  videos:[videoElement()],
-  scripts:[JSON.stringify({'@type':'VideoObject',contentUrl:'https://cdn.example.com/master.m3u8'})],
-  meta:{'og:video':'https://cdn.example.com/stream.mpd'}
- });
- assert.equal(pageVideoMedia(videoElement()),null);
- assert.equal(pageVideoMedia(videoElement(),'blob:https://example.com/abcd'),null);
+test('playlist, segment and blob metadata cannot replace a downloadable video', () => {
+ const invalid = ['blob:https://example.com/abcd', ...['m3u8', 'MPD', 'm4s', 'ts'].map(ext => `https://cdn.example.com/stream.${ext}?token=fixture`)];
+ for (const url of invalid) {
+  const video = videoElement();
+  const scripts = [JSON.stringify({'@type': 'VideoObject', contentUrl: url})];
+  global.document = fakeDocument({videos: [video], scripts, meta: {'og:video': url}});
+  assert.equal(pageVideoMedia(video), null, url);
+  scripts.push(JSON.stringify({'@type': 'VideoObject', contentUrl: 'https://cdn.example.com/clip.mp4'}));
+  assert.equal(pageVideoMedia(video)?.mediaUrl, 'https://cdn.example.com/clip.mp4', url);
+ }
 });
 
 test('a feed with several videos and no container is left alone',()=>{

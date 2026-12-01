@@ -68,11 +68,12 @@ main {
 
 .sidebar .section-label {
   color: var(--section-ink);
-  letter-spacing: 0.08em;
+  margin-block: 16px 4px;
+  letter-spacing: normal;
 }
 
 .sidebar nav button.active {
-  background: #ffffff12;
+  background: transparent;
 }
 
 .sidebar nav button .badge {
@@ -115,11 +116,13 @@ main {
   color: var(--text);
   font-size: var(--ui-title);
   font-weight: 600;
+  letter-spacing: normal;
 }
 
 .toolbar-count,
 #selection-count {
   color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .icon-button {
@@ -148,7 +151,7 @@ main {
 }
 .filter-bar.library-header .search {
   height: var(--ui-control-height);
-  margin-inline: var(--ui-copy-gap);
+  margin-inline: 0;
   padding-inline: var(--ui-row-inset);
   background: var(--fill-field);
 }
@@ -156,11 +159,16 @@ main {
   font-family: var(--ui-font);
   font-size: var(--ui-caption);
 }
+.filter-bar.library-header .search kbd {
+  border: 1px solid var(--line-field);
+  border-radius: 4px;
+  color: var(--muted);
+}
 
 .inspector-label,
 .inspector .inspector-section-head {
   color: var(--section-ink);
-  letter-spacing: 0.08em;
+  letter-spacing: normal;
 }
 
 .inspector .file-placeholder {
@@ -180,6 +188,15 @@ body.light-mode {
   background: var(--surface-canvas);
 }
 
+body.preview-open {
+  --preview-backdrop: var(--thumbnail-background, var(--surface-field));
+  background: var(--preview-backdrop);
+}
+
+body.light-mode.preview-open {
+  --preview-backdrop: var(--thumbnail-background, var(--surface-app));
+}
+
 body.light-mode main {
   background: transparent;
 }
@@ -187,10 +204,6 @@ body.light-mode main {
 body.light-mode .sidebar,
 body.light-mode .inspector {
   background: var(--island-surface);
-}
-
-body.light-mode .card-surface {
-  border-color: #e6e4e2;
 }
 
 body.light-mode .sidebar nav button.active {
@@ -222,11 +235,7 @@ body.resizing .preview-drag-region {
 }
 
 
-#toggle-inspector svg,#toggle-inspector img { transform:scaleX(-1) }
 
-#canvas-output-menu{position:fixed;inset:auto;margin:0;padding:5px;background:var(--window-surface);color:inherit;border:1px solid currentColor;border-radius:8px}
-#canvas-output-menu button{display:block;width:100%;text-align:left}
-.image-properties summary{cursor:pointer;font-weight:600}
 .color-swatch{outline:1px solid color-mix(in srgb,currentColor 35%,transparent);outline-offset:-1px}
 .color-swatch:focus-visible{outline:2px solid currentColor;outline-offset:2px}
 
@@ -238,6 +247,8 @@ body.resizing .preview-drag-region {
 .sidebar nav button {
   min-height: var(--ui-control-height);
   gap: var(--ui-icon-gap);
+  padding-block: 4px;
+  line-height: 20px;
 }
 .sidebar nav button .badge {
   padding: 2px 4px;
@@ -249,35 +260,52 @@ body.resizing .preview-drag-region {
   bottom: -16px;
   z-index: 2;
   flex-shrink: 0;
-  margin-inline: -8px;
+  margin-inline: calc(-1 * var(--sidebar-row-outset));
   margin-bottom: -6px;
   padding: 6px 0 2px;
   background: var(--sidebar-surface);
 }
-.sidebar .sidebar-bottom #show-settings {
+.sidebar .sidebar-bottom :is(#show-settings, #sidebar-update) {
   display: flex;
   align-items: center;
   gap: var(--ui-icon-gap);
   min-height: 36px;
-  padding: 7px 8px;
+  padding: 7px var(--sidebar-row-leading);
   border: 0;
   border-radius: 8px;
   background: transparent;
   color: var(--text);
   font-size: 13px;
 }
-.sidebar .sidebar-bottom #show-settings:is(:hover,:focus-visible) {
+.sidebar .sidebar-bottom :is(#show-settings, #sidebar-update):is(:hover,:focus-visible) {
   background: var(--fill-hover);
+}
+.sidebar-update-dot {
+  display: grid;
+  place-items: center;
+  width: var(--sidebar-row-icon-size);
+  height: var(--sidebar-row-icon-size);
+  flex: none;
+  color: var(--oc-green);
+}
+.sidebar-update-dot::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+body.light-mode .sidebar-update-dot {
+  color: #18795a;
 }
 .sidebar .settings-icon,
 .sidebar .settings-icon .sf-symbol {
-  width: 16px;
-  height: 16px;
+  width: var(--sidebar-row-icon-size);
+  height: var(--sidebar-row-icon-size);
   flex: none;
 }
-@media (max-width: 1040px) {
-  body.hide-sidebar .sidebar .sidebar-bottom { margin-inline: 0; }
-  body.hide-sidebar .sidebar .sidebar-bottom #show-settings { padding-inline: 10px; gap: 8px; }
+:is(body, body.light-mode) .sidebar :is(nav button, .sidebar-bottom) :is(.sf-symbol, svg) {
+  color: inherit;
 }
 
 .settings-dialog {
@@ -308,6 +336,7 @@ body.light-mode .settings-dialog {
 .settings-dialog .settings-sidebar { background: var(--settings-rail); border-color: var(--settings-line); }
 .settings-dialog .settings-body { background: var(--settings-content); }
 .settings-dialog .settings-sidebar .settings-nav-item.active { background: var(--settings-selected); }
+.settings-dialog .settings-sidebar .settings-nav-item :is(.settings-nav-icon,.sf-symbol) { color: inherit; }
 .settings-dialog .settings-search {
   height: var(--ui-control-height);
   margin: var(--ui-row-inset);
@@ -316,8 +345,7 @@ body.light-mode .settings-dialog {
   background: var(--fill-hover);
 }
 .settings-dialog .settings-search:focus-within {
-  outline: 2px solid var(--focus);
-  outline-offset: 1px;
+  border-color: var(--focus);
 }
 .settings-dialog .settings-nav {
   padding-inline: var(--ui-row-inset);
@@ -368,7 +396,8 @@ body.light-mode .settings-dialog {
   font-size: 21px;
   font-weight: 600;
 }
-.inspector > section {
+.inspector > section,
+.colour-details > section {
   margin-top: var(--ui-group-gap);
   padding-top: 0;
   border-top: 0;
@@ -389,11 +418,40 @@ body.light-mode .settings-dialog {
   border-radius: 4px;
 }
 .settings-disclosure > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   width: fit-content;
   padding-block: 6px;
   color: var(--settings-secondary);
   font: 400 var(--ui-caption)/1.4 var(--ui-font);
   cursor: default;
+}
+.settings-disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+.settings-disclosure > summary::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border: solid currentColor;
+  border-width: 1.5px 1.5px 0 0;
+  transform: rotate(45deg);
+}
+.settings-disclosure[open] > summary::before {
+  transform: rotate(135deg);
+}
+.settings-dialog #settings-licenses:not([hidden]) {
+  margin-inline: var(--settings-inset);
+  padding-block: 6px;
+  border-top: 1px solid var(--settings-line);
+}
+.settings-dialog #settings-licenses .settings-row {
+  min-height: 0;
+  padding: 8px 0;
+}
+#settings-licenses-toggle[aria-expanded="true"] .settings-chevron {
+  transform: rotate(90deg);
 }
 .settings-disclosure > summary:is(:hover, :focus-visible) {
   color: var(--text);

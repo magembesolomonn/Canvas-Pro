@@ -2,7 +2,7 @@
  const postPaths={
   'x.com': /\/status\/\d+(?:\/|$)/,
   'twitter.com': /\/status\/\d+(?:\/|$)/,
-  'instagram.com': /^\/(?:[^/]+\/)?(?:p|reel|tv)\/[^/]+/,
+  'instagram.com': /^\/(?:[^/]+\/)?(?:p|reels?|tv)\/[^/]+/,
   'reddit.com': /\/comments\/[^/]+/,
   'pinterest.com': /^\/pin\/\d+/,
   'facebook.com': /\/(?:posts|videos|reels?)\/[^/]+|^\/(?:watch\/|story\.php|permalink\.php|photo(?:\.php|\/))$/,
@@ -129,7 +129,21 @@
   }
   return null;
  }
- function focusedMedia(event){
+ function instagramPermalink(element){
+  const permalink=value=>postPermalink(value,'instagram.com');
+  const link=permalink(element.closest('a[href]')?.href);
+  if(link)return link;
+  const post=element.closest('article,[role="article"],[role="dialog"]');
+  if(post){
+   const links=[...post.querySelectorAll('time')].map(time=>time.closest('a[href]'));
+   links.push(...post.querySelectorAll('a[href]'));
+   const source=links.map(anchor=>permalink(anchor?.href)).find(Boolean);
+   if(source)return source;
+  }
+  return permalink(location.href)||location.href;
+ }
+ function focusedMedia(event,includeElement=false){
+  const instagram=platformFor(location.href)==='instagram.com';
   const candidates=new Set();
   const hits=document.elementsFromPoint(event.clientX,event.clientY);
   for(const hit of hits){
@@ -151,36 +165,46 @@
   }
   for(const element of candidates){
    const box=element.getBoundingClientRect();
-   if(box.width<70||box.height<60||getComputedStyle(element).visibility!=='visible')continue;
+   if(box.width<70||box.height<60||getComputedStyle(element).visibility!=='visible'||
+      element.checkVisibility?.({opacityProperty:true,visibilityProperty:true})===false)continue;
    const video=element.localName==='video';
    const source=element.currentSrc||element.src;
-   const mediaUrl=video?(direct(source)|| (video&&[...element.querySelectorAll('source')].map(node=>direct(node.src)).find(Boolean))):(largestImage(element)||direct(source));
+   const mediaUrl=video?(direct(source)||[...element.querySelectorAll('source')].map(node=>direct(node.src)).find(Boolean)):(largestImage(element)||direct(source));
    const item={kind:video?'video':'image',title:element.alt||document.title,
-    pageUrl:location.href,pageTitle:document.title,poster:video?element.poster:'',
-    width:video?element.videoWidth:element.naturalWidth,height:video?element.videoHeight:element.naturalHeight};
+    pageUrl:instagram?instagramPermalink(element):location.href,pageTitle:document.title,poster:video?element.poster:'',
+    width:video?element.videoWidth:element.naturalWidth,height:video?element.videoHeight:element.naturalHeight,
+    ...(includeElement?{element}:{})};
    if(mediaUrl)return {...item,mediaUrl};
    if(!video&&/^data:image\/(?:png|jpeg|webp|gif);base64,/i.test(source))return {...item,dataUrl:source};
    if(video){
-    let resolved=instagramVideoForPoster(element.poster);
+    if(!instagram)return item;
+    let resolved=instagramVideoForPoster(element.poster,item.pageUrl);
     if(!resolved&&!element.poster){
      const nearby=[...(element.parentElement?.querySelectorAll('img')||[])].filter(image=>{
       const bounds=image.getBoundingClientRect();
       return Math.abs(bounds.left-box.left)<4&&Math.abs(bounds.top-box.top)<4&&
        Math.abs(bounds.width-box.width)<8&&Math.abs(bounds.height-box.height)<8;
      });
-     const matches=new Set(nearby.map(image=>instagramVideoForPoster(image.currentSrc||image.src)).filter(Boolean));
-     if(matches.size===1)resolved=matches.values().next().value;
+     if(nearby.length===1){
+      item.poster=nearby[0].currentSrc||nearby[0].src;
+      resolved=instagramVideoForPoster(item.poster,item.pageUrl);
+     }
     }
-    return resolved?{...item,...resolved}:item;
+    if(!resolved&&item.pageUrl===location.href&&postPermalink(item.pageUrl,'instagram.com')&&document.querySelectorAll('video').length===1){
+     resolved=pageVideoMedia(element);
+    }
+    if(resolved?.mediaUrl)return {...item,mediaUrl:resolved.mediaUrl,poster:resolved.poster||item.poster,
+     ...(resolved.audioUrl?{audioUrl:resolved.audioUrl}:{})};
+    return item;
    }
   }
   return null;
  }
- function instagramVideoForPoster(poster){
+ function instagramVideoForPoster(poster,pageUrl=location.href){
   if(platformFor(location.href)!=='instagram.com')return null;
   const target=instagramMediaKey(poster);
   if(instagramVideos.has(target))return {mediaUrl:instagramVideos.get(target)};
-  const reel=location.href.match(/\/reel\/([\w-]+)(?:[/?#]|$)/)?.[1];
+  const reel=pageUrl.match(/\/reels?\/([\w-]+)(?:[/?#]|$)/)?.[1];
   if(!target&&!reel)return null;
   const alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
   let reelId=0n;

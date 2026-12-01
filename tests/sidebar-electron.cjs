@@ -18,15 +18,32 @@ function key(keyCode,modifiers=[]) {
   win.webContents.sendInputEvent({type:'keyDown',keyCode,modifiers});
   win.webContents.sendInputEvent({type:'keyUp',keyCode,modifiers});
 }
+async function assertSidebarAlignment() {
+  const rows = await run(`['#import-menu-button','#navigation button','#folders button','#canvas-navigation button','#show-settings'].map(selector=>{
+    const row=document.querySelector(selector);
+    return {selector,leftEdges:[row,...[...row.children].slice(0,2)].map(node=>node.getBoundingClientRect().left)};
+  })`);
+  for (const {selector,leftEdges} of rows.slice(1)) assert.deepEqual(leftEdges,rows[0].leftEdges,selector);
+}
 (async()=>{
   await app.whenReady();
   win = global.assetTestWindow;
   win.webContents.setBackgroundThrottling(false);
   if(win.webContents.isLoading()) await new Promise(resolve=>win.webContents.once('did-finish-load',resolve));
   await until(()=>run("!!$('#navigation button') && !$('.sidebar-active-pill').hidden"));
+  const keyboardRow=await run(`(()=>{
+    const rows=[...$('#navigation').querySelectorAll('button')];
+    rows[0].focus();
+    rows[0].dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,cancelable:true}));
+    return document.activeElement===rows[1]&&view==='all';
+  })()`);
+  assert.equal(keyboardRow,true,'Arrow keys should move focus between sidebar rows without changing the view');
   const sectionSpacing = await run("(()=>{const library=$('#navigation').getBoundingClientRect(),collections=$('[data-section=collections] > summary').getBoundingClientRect(),canvas=$('[data-section=canvas] > summary').getBoundingClientRect();return {libraryGap:collections.top-library.bottom,sectionGap:canvas.top-collections.bottom};})()");
   assert.ok(sectionSpacing.libraryGap < 36, `Collections is too far from the Library: ${sectionSpacing.libraryGap}px`);
   assert.ok(sectionSpacing.sectionGap < 36, `The section after Collections is too far: ${sectionSpacing.sectionGap}px`);
+  await run("api.addFolder('Alignment Collection').then(()=>api.canvasCreate('Alignment Canvas')).then(refreshCurrent)");
+  await until(()=>run("!!$('#folders button') && !!$('#canvas-navigation button')"));
+  await assertSidebarAlignment();
   const initial = await run("$('.sidebar-active-pill').style.transform");
   await run("$('#navigation button:nth-child(2)').click()");
   await until(()=>run("view==='favorites' && $('.sidebar-active-pill').style.transform!=="+JSON.stringify(initial)));
@@ -83,6 +100,13 @@ function key(keyCode,modifiers=[]) {
   assert.equal(await run("$('.sidebar').getAttribute('aria-modal')"),'true');
   assert.ok(await run("$('main').getBoundingClientRect().width > 350"));
   await pause(240);
+  await assertSidebarAlignment();
+  await run("$('#import-menu-button').click()");
+  await until(()=>run("$('#import-menu').matches(':popover-open') && document.activeElement.id==='import'"));
+  key('Down');
+  await until(()=>run("document.activeElement.id==='import-folder'"));
+  key('Escape');
+  await until(()=>run("!$('#import-menu').matches(':popover-open') && document.activeElement.id==='import-menu-button' && document.body.classList.contains('sidebar-drawer-open')"));
   fs.writeFileSync('/private/tmp/canvas-sidebar-drawer.png',(await win.webContents.capturePage()).toPNG());
   await run("$('#show-settings').focus()");
   key('Tab');

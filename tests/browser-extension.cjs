@@ -84,6 +84,51 @@ const result=await captureSocial({permalink,title:'Public fallback test',hasVide
   await poll(()=>social.evaluate(`document.querySelectorAll('[data-canvas-post-save]').length===2`));await wait(400);assert.equal(await social.evaluate(`document.querySelectorAll('[data-canvas-post-save]').length`),2);
   if(host==='x.com'){const shot=await social.call('Page.captureScreenshot');fs.writeFileSync('/private/tmp/canvas-pro-social-save.png',Buffer.from(shot.data,'base64'));}
   console.log('EXTENSION_SOCIAL_BUTTON_OK',host);
+  if(host==='www.instagram.com'){
+   const tabId=await c.evaluate(`chrome.tabs.query({}).then(tabs=>tabs.find(t=>t.url===${JSON.stringify(href)}).id)`);
+   const reel='https://www.instagram.com/reel/FixtureClip/';
+   const poster=base+'/image.png';
+   await social.evaluate(`(()=>{
+    history.replaceState(null,'','/');
+    const frame='position:relative;width:300px;height:180px';
+    const media='position:absolute;inset:0;width:100%;height:100%;pointer-events:none';
+    document.body.innerHTML='<article><a href="/p/FixtureImage/"><time>Today</time></a><div style="'+frame+'"><img style="'+media+'" src="${base}/image.png" alt="Fixture photo"><div id="photo-layer" style="position:absolute;inset:0"></div></div></article>'
+      +'<article><a href="/reel/FixtureClip/"><time>Today</time></a><div style="'+frame+'"><video style="'+media+'" poster="${poster}" preload="none"></video><div id="video-layer" style="position:absolute;inset:0"></div></div></article>';
+    document.querySelector('video').src=URL.createObjectURL(new Blob([],{type:'video/mp4'}));
+   })()`);
+   await c.evaluate(`(()=>{
+    globalThis.originalInstagramNative=native;
+    native=async request=>{
+     if(request.op!=='instagram-video')return originalInstagramNative(request);
+     if(request.pageUrl!==${JSON.stringify(reel)}||request.poster!==${JSON.stringify(poster)})throw new Error('Wrong Instagram post or poster');
+     return {item:{mediaUrl:${JSON.stringify(base+'/stream.mp4')}}};
+    };
+   })()`);
+   try{
+    for(const [selector,kind,ext,source] of [['photo-layer','image','png','https://www.instagram.com/p/FixtureImage/'],['video-layer','video','mp4',reel]]){
+     const point=await social.evaluate(`(()=>{const layer=document.getElementById(${JSON.stringify(selector)}),box=layer.getBoundingClientRect();return {x:Math.round(box.left+box.width/2),y:Math.round(box.top+box.height/2)};})()`);
+     assert.equal(await social.evaluate(`document.elementFromPoint(${point.x},${point.y}).id`),selector);
+     await social.call('Input.dispatchMouseEvent',{type:'mousePressed',...point,button:'right',buttons:2,clickCount:1});
+     await social.call('Input.dispatchMouseEvent',{type:'mouseReleased',...point,button:'right',buttons:0,clickCount:1});
+     const contextJob=await c.evaluate(`(async()=>captureContext({menuItemId:'instagram-media',frameId:0},await chrome.tabs.get(${tabId})))()`);
+     assert.equal(contextJob.state,'complete',JSON.stringify(contextJob));
+     const [saved]=lib.list([contextJob.results[0].id]);
+     assert.equal(saved.ext,ext);
+     assert.equal(saved.captureMetadata.pageUrl,source);
+     const before=await c.evaluate("chrome.storage.session.get('lastCapture').then(r=>r.lastCapture.id)");
+     await social.call('Input.dispatchMouseEvent',{type:'mousePressed',...point,button:'left',buttons:1,clickCount:1,modifiers:1});
+     await social.call('Input.dispatchMouseEvent',{type:'mouseReleased',...point,button:'left',buttons:0,clickCount:1,modifiers:1});
+     const altJob=await poll(async()=>{const job=await c.evaluate("chrome.storage.session.get('lastCapture').then(r=>r.lastCapture)");return job?.id!==before&&['complete','failed'].includes(job?.state)?job:null;});
+     assert.equal(altJob.state,'complete',JSON.stringify(altJob));
+     assert.equal(altJob.kind,kind);
+     assert.equal(altJob.results[0].id,saved.id);
+    }
+    console.log('EXTENSION_INSTAGRAM_RIGHT_AND_ALT_CLICK_OK');
+   }finally{
+    await c.evaluate('native=originalInstagramNative; delete globalThis.originalInstagramNative');
+    await c.evaluate(`chrome.tabs.remove(${tabId})`);
+   }
+  }
   if(host==='x.com'){
    const socialJobBefore=await c.evaluate(`chrome.storage.session.get('lastCapture').then(r=>r.lastCapture?.id||'')`);
    const imagePoint=await social.evaluate(`(()=>{const img=[...document.querySelectorAll('article img')].find(i=>i.src.includes('/image.png'));if(!img)return null;const box=img.getBoundingClientRect();return {x:Math.round(box.left+box.width/2),y:Math.round(box.top+box.height/2)};})()`);
@@ -99,8 +144,21 @@ const result=await captureSocial({permalink,title:'Public fallback test',hasVide
   }
   await c.evaluate(`chrome.tabs.query({}).then(tabs=>{const tab=tabs.find(t=>t.url===${JSON.stringify(href)});return tab&&chrome.tabs.remove(tab.id);})`);
  }
+ await page.call('Page.bringToFront');
  const altBefore=await c.evaluate(`chrome.storage.session.get('lastCapture').then(r=>r.lastCapture?.id||'')`);
- const altPoint=await page.evaluate(`(()=>{const img=document.querySelector('img[alt="Square inspiration"]');const box=img.getBoundingClientRect();return {x:Math.round(box.left+box.width/2),y:Math.round(box.top+box.height/2)};})()`);
+ const altImage='img[alt="Square inspiration"]';
+ await page.evaluate(`document.querySelector(${JSON.stringify(altImage)}).scrollIntoView({block:'center'})`);
+ const altPoint=await poll(()=>page.evaluate(`(()=>{
+  const img=document.querySelector(${JSON.stringify(altImage)}),box=img.getBoundingClientRect();
+  const x=Math.round(box.left+box.width/2),y=Math.round(box.top+box.height/2);
+  return document.elementFromPoint(x,y)===img?{x,y}:null;
+ })()`),8000).catch(async error=>{
+  const hit=await page.evaluate(`(()=>{
+   const box=document.querySelector(${JSON.stringify(altImage)}).getBoundingClientRect(),hit=document.elementFromPoint(box.left+box.width/2,box.top+box.height/2);
+   return {box:box.toJSON(),viewport:[innerWidth,innerHeight],hit:hit?.outerHTML.slice(0,200)};
+  })()`);
+  throw new Error('Fixture image is not under the pointer: '+JSON.stringify(hit),{cause:error});
+ });
  await page.call('Input.dispatchMouseEvent',{type:'mousePressed',x:altPoint.x,y:altPoint.y,button:'right',buttons:2,clickCount:1,modifiers:1});
  await page.call('Input.dispatchMouseEvent',{type:'mouseReleased',x:altPoint.x,y:altPoint.y,button:'right',buttons:0,clickCount:1,modifiers:1});
  const altJob=await poll(async()=>{const job=await c.evaluate(`chrome.storage.session.get('lastCapture').then(r=>r.lastCapture)`);return job&&job.id!==altBefore&&['complete','failed'].includes(job.state)?job:null;},20000).catch(error=>{throw new Error('Alt+Right-click did not save the image: '+error.message);});

@@ -23,7 +23,7 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
   await run(`(async()=>{const board=await api.canvasCreate('Momentum',null);await refresh();await CanvasWorkspace.open(board.id);return true;})()`);
   await sleep(1200);
   await run("CanvasWorkspace.setTool('hand')");
-  const origin = await run(`(()=>{const rect=document.querySelector('#canvas-viewport').getBoundingClientRect();return {x:Math.round(rect.x+rect.width/2),y:Math.round(rect.y+rect.height/2)};})()`);
+  const origin = await run(`(()=>{const rect=document.querySelector('#canvas-viewport').getBoundingClientRect();return {x:Math.round(rect.x+rect.width*0.7),y:Math.round(rect.y+rect.height*0.25)};})()`);
   const send = (type, x, y) => win.webContents.sendInputEvent({ type, x, y, button: 'left', clickCount: 1 });
   const flick = async () => {
     const path_ = [[origin.x, origin.y], [origin.x - 40, origin.y + 8], [origin.x - 110, origin.y + 20], [origin.x - 190, origin.y + 34]];

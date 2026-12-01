@@ -25,10 +25,10 @@ for (const [key, value] of Object.entries({CFBundleIconFile:'AssetLibrary.icns',
   execFileSync('/usr/libexec/PlistBuddy', ['-c', `Set :${key} ${value}`, plist]);
 }
 const sha256 = file => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
-const helpers = ['media-tool','analysis-tool','text-tool','symbols-tool'];
+const helpers = ['media-tool','analysis-tool','text-tool','symbols-tool','window-shortcuts.node'];
 const nativeManifest = {};
 for (const helper of helpers) nativeManifest[helper] = { sourceHash: sha256(path.join(root, 'bin', helper)) };
-for (const helper of ['media-tool','analysis-tool','symbols-tool']) execFileSync('/usr/bin/codesign', ['--force', '--sign', '-', path.join(appDir, 'bin',helper)]);
+for (const helper of ['media-tool','analysis-tool','symbols-tool','window-shortcuts.node']) execFileSync('/usr/bin/codesign', ['--force', '--sign', '-', path.join(appDir, 'bin',helper)]);
 for (const helper of helpers) nativeManifest[helper].signedHash = sha256(path.join(appDir, 'bin', helper));
 fs.writeFileSync(path.join(appDir, 'native-manifest.json'), JSON.stringify(nativeManifest, null, 2) + '\n');
 execFileSync('/usr/bin/codesign', ['--force', '--deep', '--sign', '-', output], { stdio: 'inherit' });

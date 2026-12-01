@@ -1,4 +1,4 @@
-const { contextBridge, ipcRenderer, webUtils } = require('electron');
+const { contextBridge, ipcRenderer, webFrame, webUtils } = require('electron');
 const on = (channel, fn) => {
   const handler = (_event, ...args) => fn(...args);
   ipcRenderer.on(channel, handler);
@@ -7,8 +7,7 @@ const on = (channel, fn) => {
 contextBridge.exposeInMainWorld('library', {
   floating:(op,data)=>ipcRenderer.invoke('floating-player',op,data),
   onFloatingRestore:fn=>on('floating-restore',fn),
-  previewZoomActive:active=>ipcRenderer.send('preview-zoom-active',active),
-  showEmojiPicker:()=>ipcRenderer.invoke('show-emoji-picker'),
+  onViewZoom:fn=>on('view-zoom',fn),
   canvasExport:data=>ipcRenderer.invoke('canvas-export',data),
   onHistoryCommand:fn=>on('history-command',fn),
   workbench:(op,data)=>ipcRenderer.invoke('workbench',op,data),
@@ -35,7 +34,7 @@ contextBridge.exposeInMainWorld('library', {
   smartPause:value=>ipcRenderer.invoke('smart-pause',value),
   smartSearch:(query,vector,token)=>ipcRenderer.invoke('smart-search',query,vector,token),
   smartCaption:(id,text)=>ipcRenderer.invoke('smart-caption',id,text),
-  smartNextWork:()=>ipcRenderer.invoke('smart-next-work'),
+  smartNextWork:models=>ipcRenderer.invoke('smart-next-work',models),
   onSmartWork:fn=>on('smart-work',fn),
   smartVectorSkip:id=>ipcRenderer.invoke('smart-vector-skip',id),
   smartVector:(id,vector)=>ipcRenderer.invoke('smart-vector',id,vector),
@@ -53,7 +52,8 @@ contextBridge.exposeInMainWorld('library', {
   appearanceState:()=>ipcRenderer.invoke('appearance-state'),
   appearanceSet:patch=>ipcRenderer.invoke('appearance-set',patch),
   appVersion:()=>ipcRenderer.invoke('app-version'),
-  updateCheck:()=>ipcRenderer.invoke('update-check'),
+  updateCheck:(background=false)=>ipcRenderer.invoke('update-check',background),
+  setInterfaceSize:factor=>webFrame.setZoomFactor(factor),
   updateDownload:()=>ipcRenderer.invoke('update-download'),
   updateInstall:()=>ipcRenderer.invoke('update-install'),
   onUpdateProgress:fn=>on('update-progress',fn),
@@ -69,8 +69,9 @@ contextBridge.exposeInMainWorld('library', {
   startHealth:()=>ipcRenderer.invoke('health-start'),
   cancelHealth:()=>ipcRenderer.invoke('health-cancel'),
   onHealthState:fn=>on('health-state',fn),
-  contextMenu:(ids,collection)=>ipcRenderer.invoke('file-context-menu',ids,collection),
+  contextMenu:(ids,collection,display)=>ipcRenderer.invoke('file-context-menu',ids,collection,display),
   collectionMenu:name=>ipcRenderer.invoke('collection-context-menu',name),
+  moveCollection:(id,targetId,after)=>ipcRenderer.invoke('move-collection',id,targetId,after),
   tagMenu:name=>ipcRenderer.invoke('tag-context-menu',name),
   renameTag:(oldName,newName)=>ipcRenderer.invoke('rename-tag',oldName,newName),
   deleteTag:name=>ipcRenderer.invoke('delete-tag',name),

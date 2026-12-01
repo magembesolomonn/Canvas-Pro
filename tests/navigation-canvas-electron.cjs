@@ -116,13 +116,16 @@ async function poll(check){
    const button=[...$('#inspector').querySelectorAll('button')].find(button=>button.textContent==='Show in library');
    button.click();
    const deadline=Date.now()+8000;
+   const gallery=$('#gallery');
+   const isVisible=()=>{
+    const position=layout?.byId.get(target);
+    return !!position&&position.y+position.height>gallery.scrollTop&&position.y<gallery.scrollTop+gallery.clientHeight;
+   };
    while(Date.now()<deadline){
-    if(selected===target&&layout?.byId.get(target))break;
+    if(selected===target&&isVisible())break;
     await new Promise(resolve=>setTimeout(resolve,25));
    }
-   await new Promise(resolve=>requestAnimationFrame(resolve));
-   const gallery=$('#gallery'),position=layout.byId.get(target);
-   return {selected:selected===target,inViewport:!!position&&position.y>=gallery.scrollTop&&position.y<gallery.scrollTop+gallery.clientHeight};
+   return {selected:selected===target,inViewport:isVisible()};
   };
   const unfiltered=await reveal();
   await CanvasWorkspace.open(boardId);

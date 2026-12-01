@@ -28,6 +28,7 @@ class Library {
     this.db.exec(`CREATE INDEX IF NOT EXISTS assets_phash_pending ON assets(imported DESC) WHERE phash IS NULL AND trash=0;
       CREATE INDEX IF NOT EXISTS asset_analysis_version ON asset_analysis(version);`);
     if(!this.db.prepare('PRAGMA table_info(folders)').all().some(c=>c.name==='id'))this.db.exec('ALTER TABLE folders ADD COLUMN id TEXT');for(const folder of this.db.prepare('SELECT name FROM folders WHERE id IS NULL').all())this.db.prepare('UPDATE folders SET id=? WHERE name=?').run(crypto.randomUUID(),folder.name);this.db.exec('CREATE UNIQUE INDEX IF NOT EXISTS folders_id ON folders(id)');
+    if(!this.db.prepare('PRAGMA table_info(folders)').all().some(column=>column.name==='position'))this.db.exec('ALTER TABLE folders ADD COLUMN position INTEGER');
     for(const table of ['movie_tracker','rss_articles','rss_feeds','rss_settings'])this.db.exec(`DROP TABLE IF EXISTS ${table};`);
     this.assetStatement=this.db.prepare('SELECT * FROM assets WHERE id=?');
     this.updateStatements=new Map();
@@ -85,7 +86,7 @@ class Library {
     const records=new Map(this.list(rows.map(row=>row.id)).map(asset=>[asset.id,asset]));
     const total=offset===0&&!keyset?this.db.prepare('SELECT COUNT(*) AS total FROM assets a'+condition).get(...params).total:null;
     const last=rows.at(-1);
-    return {assets:rows.map(row=>records.get(row.id)),total,nextCursor:last?{imported:last.importedKey,rowid:Number(last.rowKey)}:null};
+    return {assets:rows.map(row=>records.get(row.id)),total,nextCursor:sort==='new'&&last?{imported:last.importedKey,rowid:Number(last.rowKey)}:null};
   }
   navSummary(){
     if(this.navCache&&this.navCache.revision===this.revision)return this.navCache.value;
@@ -100,8 +101,30 @@ class Library {
     this.navCache={revision:this.revision,value};
     return value;
   }
-  folders() { return this.db.prepare('SELECT name FROM folders ORDER BY name').all().map(f => f.name); }
-  folderRecords(){return this.db.prepare('SELECT id,name FROM folders ORDER BY name').all();}
+  folders() { return this.folderRecords().map(folder => folder.name); }
+  folderRecords(){return this.db.prepare('SELECT id,name FROM folders ORDER BY position NULLS LAST,name').all();}
+  moveFolder(id,targetId,after) {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const records=this.folderRecords();
+      const index=records.findIndex(folder=>folder.id===id);
+      if(index<0||!records.some(folder=>folder.id===targetId))throw new Error('Collection not found.');
+      if(id!==targetId){
+        const [folder]=records.splice(index,1);
+        const destination=records.findIndex(record=>record.id===targetId)+Number(after);
+        records.splice(destination,0,folder);
+        if(destination!==index){
+          const update=this.db.prepare('UPDATE folders SET position=? WHERE id=?');
+          records.forEach((record,position)=>update.run(position,record.id));
+        }
+      }
+      this.db.exec('COMMIT');
+      return records;
+    }catch(error){
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
+  }
   addFolder(name) {
     name = String(name).trim();
     if (!name || name.length > 120) throw new Error('Use a folder name between 1 and 120 characters.');

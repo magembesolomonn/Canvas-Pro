@@ -39,8 +39,12 @@ function hashFile(nativeImage, file) {
   }
 }
 
+function validFingerprint(value) {
+  return typeof value === 'string' && /^[0-9a-f]{16}$/.test(value);
+}
+
 function distance(a, b) {
-  if (typeof a !== 'string' || typeof b !== 'string' || !/^[0-9a-f]{16}$/.test(a) || !/^[0-9a-f]{16}$/.test(b)) return 64;
+  if (!validFingerprint(a) || !validFingerprint(b)) return 64;
   let value = BigInt('0x' + a) ^ BigInt('0x' + b);
   let bits = 0;
   while (value) { value &= value - 1n; bits++; }
@@ -48,8 +52,8 @@ function distance(a, b) {
 }
 
 function bands(hash) {
-  const value = typeof hash === 'string' && hash.length === 16 ? hash : '';
-  return Array.from({ length: 8 }, (_, index) => index + ':' + value.slice(index * 2, index * 2 + 2));
+  if (!validFingerprint(hash)) return [];
+  return Array.from({ length: 8 }, (_, index) => (index << 8) | parseInt(hash.slice(index * 2, index * 2 + 2), 16));
 }
 
 function signature(ids) {

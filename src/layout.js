@@ -1,5 +1,8 @@
 (function(root){
-function ratioOf(item,ratioFor,width){const value=ratioFor(item,width);return Number.isFinite(value)&&value>0?value:1;}
+function ratioOf(item,ratioFor,width){
+ const value=ratioFor(item,width);
+ return Number.isFinite(value)&&value>0&&width/value<=Number.MAX_SAFE_INTEGER?value:1;
+}
 function getGap(){try{return parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--gallery-gap').trim())||16;}catch{return 16;}}
 function getPad(){try{return parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--gallery-pad').trim())||22;}catch{return 22;}}
 function createColumns(items,width,target=230,ratioFor=a=>a.aspectRatio||1,mode='masonry',footerHeight=()=>48){
@@ -9,7 +12,7 @@ function createColumns(items,width,target=230,ratioFor=a=>a.aspectRatio||1,mode=
   if(mode==='masonry')for(let c=1;c<columns;c++)if(heights[c]<heights[column])column=c;
   const ratio=ratioOf(items[index],ratioFor,tile),surfaceHeight=Math.max(.000001,tile/ratio),height=surfaceHeight+footerHeight(items[index]);
   const position={index,id:items[index].id,column,x:pad+column*(tile+gap),y:heights[column],width:tile,surfaceHeight,height};
-  positions.push(position);byId.set(position.id,position);columnItems[column].push(position);heights[column]+=height+gap;
+  positions.push(position);appendPosition(columnItems[column],byId,position);heights[column]+=height+gap;
  }
  return {mode,positions,byId,columnItems,columns,tile,gap,pad,height:Math.max(pad,...heights)+pad,items,width,target};
 }
@@ -36,19 +39,14 @@ function createJustified(items,width,target=230,ratioFor=a=>a.aspectRatio||1,foo
  flush(false);
  return {mode:'justified',positions,byId,columnItems,rowItems,columns:Math.max(1,columnItems.length),tile:target,gap,pad,height:Math.max(pad,y)+pad,items,width,target};
 }
-function createList(items,width,target=230,ratioFor=a=>a.aspectRatio||1,footerHeight=()=>48){
- const gap=getGap(),pad=getPad(),available=Math.max(1,width-pad*2);
- const rowHeight=Math.max(44,Math.min(84,Math.round(target*0.36)));
- const positions=[],byId=new Map();
- let y=pad;
- for(let index=0;index<items.length;index++){
-  const position={index,id:items[index].id,column:0,row:index,x:pad,y,width:available,surfaceHeight:rowHeight,height:rowHeight};
-  positions.push(position);byId.set(position.id,position);y+=rowHeight+gap;
- }
- return {mode:'list',positions,byId,columnItems:[positions],rowItems:positions.map(position=>[position]),columns:1,tile:available,gap,pad,height:Math.max(pad,y)+pad,items,width,target};
+function appendPosition(column,byId,position){
+ const id=position.id;
+ const first=byId.has(id)?column.findIndex(item=>item.id===id):-1;
+ position.columnIndex=first<0?column.length:first;
+ byId.set(id,position);
+ column.push(position);
 }
 function createLayout(mode,items,width,target=230,ratioFor=a=>a.aspectRatio||1,footerHeight){
- if(mode==='list')return createList(items,width,target,ratioFor,footerHeight);
  return mode==='justified'?createJustified(items,width,target,ratioFor,footerHeight):createColumns(items,width,target,ratioFor,mode==='waterfall'?'waterfall':'masonry',footerHeight);
 }
 function verticalNeighbor(layout,id,step){
@@ -59,8 +57,7 @@ function verticalNeighbor(layout,id,step){
   for(const candidate of row)if(Math.abs(candidate.x+candidate.width/2-center)<Math.abs(closest.x+closest.width/2-center))closest=candidate;
   return closest.index;
  }
- const column=layout.columnItems[position.column],index=column.findIndex(p=>p.id===id);
- return column[index+step]?.index??position.index;
+ return layout.columnItems[position.column][position.columnIndex+step]?.index??position.index;
 }
 function visibleIndices(layout,scrollTop,height,overscan=400){
  const top=Math.max(0,scrollTop-overscan),bottom=scrollTop+height+overscan,result=[];
@@ -70,5 +67,5 @@ function visibleIndices(layout,scrollTop,height,overscan=400){
  return result.sort((a,b)=>a-b);
 }
 function anchorAt(layout,scrollTop,height){if(!layout)return null;const candidates=visibleIndices(layout,scrollTop,height,0);let best=null;for(const index of candidates){const p=layout.positions[index];if(!best||Math.abs(p.y-scrollTop)<Math.abs(best.y-scrollTop))best=p;}return best?{id:best.id,offset:scrollTop-best.y,width:best.width}:null;}
-const api={createMasonry,createLayout,createJustified,createList,verticalNeighbor,visibleIndices,anchorAt};if(typeof module!=='undefined')module.exports=api;else root.AssetLayout=api;
+const api={createMasonry,createLayout,createJustified,verticalNeighbor,visibleIndices,anchorAt};if(typeof module!=='undefined')module.exports=api;else root.AssetLayout=api;
 })(globalThis);

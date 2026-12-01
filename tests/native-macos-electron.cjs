@@ -42,8 +42,8 @@ const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
   await run("document.querySelector('#settings-dialog').close()");
   win.webContents.send('show-shortcuts');
   await pause(300);
-  assert.equal(await run("!!document.querySelector('#command-palette')?.open"), true, 'Keyboard Shortcuts must open the list');
-  await run("document.querySelector('#command-palette').close()");
+  assert.equal(await run("document.querySelector('#settings-dialog').open && !document.querySelector('#settings-pane-shortcuts').hidden"), true, 'Keyboard Shortcuts must open the list');
+  await run("document.querySelector('#settings-dialog').close()");
 
   assert.equal(await run("document.body.classList.contains('window-inactive')"), false);
   win.emit('blur');

@@ -50,7 +50,6 @@ Status: accepted. These decisions were recovered from the working tree during th
 - On a touch screen the field needs a finger-sized target, not a hairline.
 - Reserve the scrollbar track even when every tile fits. Otherwise adding a scrollbar changes the gallery width, which re-runs the masonry, which changes the height, which toggles the scrollbar again — a relayout loop that shows up as the whole tile field juddering during a window resize.
 - The hover player owns the bottom edge; its timeline replaces the badge so the duration never sits on top of the seek bar.
-- List layout: one dense row per file. The card keeps the same surface and metadata nodes as the grid, so selection, favourites and hover players all still work; only the arrangement changes.
 - The chip's remove control is a bare glyph, not a control with a surface of its own. Light mode's general button fill would otherwise give it a white disc that reads as a second chip.
 - The chosen tag is a pressed state, not a button waiting for a hover: keep its fill while the pointer rests on it. Other tags still get the grey wash.
 - In the viewer the sidebar and File Details keep their place: the preview occupies only the middle column. Their own visibility still comes from the same ⌘B / ⌘I state the library uses.

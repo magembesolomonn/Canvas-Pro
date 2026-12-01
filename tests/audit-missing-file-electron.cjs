@@ -21,7 +21,9 @@ const waitFor=async(check,timeout=5000)=>{const start=Date.now();while(Date.now(
 
   assert.ok(await waitFor(()=>lib.asset(id).missing===1),'the watcher did not move a deleted original to Trash');
   assert.equal(lib.asset(id).trash,1,'a deleted original did not move its item to Trash');
-  assert.ok(await waitFor(()=>run(`assetById.get('${id}')?.trash===1`)),'the window did not update after the original vanished');
+  assert.ok(await waitFor(()=>run(`!visible.some(asset=>asset.id==='${id}')`)),'All files still shows the missing original');
+  await run("setView('trash')");
+  assert.ok(await waitFor(()=>run(`visible.some(asset=>asset.id==='${id}'&&asset.missing===1)`)),'Trash did not show the missing original');
   await run(`api.contextMenu(['${id}'])`);
   assert.ok(global.canvasFileMenu.getMenuItemById('delete-permanently'));
   assert.equal(global.canvasFileMenu.getMenuItemById('trash'),null,'a missing item must not offer Move to Trash again');
@@ -29,10 +31,13 @@ const waitFor=async(check,timeout=5000)=>{const start=Date.now();while(Date.now(
   fs.writeFileSync(original,fs.readFileSync(source));
   assert.ok(await waitFor(()=>lib.asset(id).missing===0),'the watcher did not notice the restored original');
   assert.equal(lib.asset(id).trash,0,'a restored original did not bring its item back');
-  assert.ok(await waitFor(()=>run(`assetById.get('${id}')?.trash===0`)),'the window did not update after the original returned');
+  assert.ok(await waitFor(()=>run(`!visible.some(asset=>asset.id==='${id}')`)),'Trash still shows the restored original');
+  await run("setView('all')");
+  assert.ok(await waitFor(()=>run(`visible.some(asset=>asset.id==='${id}'&&asset.trash===0)`)),'All files did not show the restored original');
 
   fs.unlinkSync(original);
   assert.ok(await waitFor(()=>lib.asset(id).missing===1),'the watcher did not notice the second deletion');
+  assert.ok(await waitFor(()=>run(`!visible.some(asset=>asset.id==='${id}')`)),'All files still shows the original after the second deletion');
   await run(`api.contextMenu(['${id}'])`);
   assert.ok(global.canvasFileMenu.getMenuItemById('delete-permanently'));
   await run(`deleteSelectedPermanently(['${id}'])`);

@@ -20,6 +20,8 @@
     ['⇧⌘Z', 'Redo the last change'],
     ['⌘,', 'Open Settings'],
     ['⌥O', 'Infinite canvas view'],
+    ['Fn ⇧ F / ⇧⌘F', 'Fill or restore the window'],
+    ['⌘+ / ⌘−', 'Zoom in or out'],
     ['V / H / T', 'Canvas select / hand / text'],
     ['R / O', 'Canvas rectangle / ellipse'],
     ['⌘0', 'Canvas fit'],
@@ -49,13 +51,18 @@
     init() {
       const dialog = $('#settings-dialog');
       if (!dialog) return;
-      for (const pane of dialog.querySelectorAll('.settings-pane')) this.panes.set(pane.dataset.settingsPane, pane);
+      for (const pane of dialog.querySelectorAll('.settings-pane')) {
+        const name = pane.dataset.settingsPane;
+        pane.id = 'settings-pane-' + name;
+        this.panes.set(name, pane);
+      }
       for (const chevron of dialog.querySelectorAll('.settings-chevron')) {
         if (!chevron.firstChild) chevron.append(glyph('chevronRight', { size: 14 }));
       }
       for (const item of dialog.querySelectorAll('.settings-nav-item')) {
         const icon = item.querySelector('.settings-nav-icon');
         if (icon) icon.append(glyph(icon.dataset.settingsIcon, { size: 16 }));
+        item.setAttribute('aria-controls', this.pane(item.dataset.settingsPane).id);
         this.navItems.push(item);
         this.titles.set(item.dataset.settingsPane, item.querySelector('.settings-nav-label').textContent);
         item.addEventListener('click', () => this.show(item.dataset.settingsPane));
@@ -67,7 +74,10 @@
       search.addEventListener('keydown', event => {
         if (event.key !== 'Enter') return;
         const first = $('#settings-nav').querySelector('.settings-nav-item:not([hidden])');
-        if (first) this.show(first.dataset.settingsPane);
+        if (first) {
+          this.show(first.dataset.settingsPane);
+          $('#settings-title').focus({ preventScroll: true });
+        }
       });
 
       $('#reveal-library-folder').onclick = () => safe(() => api.showLibrary());
@@ -88,6 +98,7 @@
       this.buildLicenses();
       this.wireAppearance();
       this.wireRadioKeys('#settings-theme', '[data-theme]');
+      this.wireAccessibility();
       api.onAppearance(state => {
         const pane = this.pane('appearance');
         if (pane && !pane.hidden) this.syncAppearance(state);
@@ -100,7 +111,13 @@
         $('#settings-dialog').close();
         window.InfiniteCanvas?.start();
       };
-      $('#settings-check-updates').onclick = () => this.checkUpdates();
+      $('#settings-check-updates').onclick = () => this.checkUpdates(this.installableUpdateVersion);
+      $('#sidebar-update').onclick = () => {
+        stopHover();
+        this.open('about');
+      };
+      this.checkUpdateAvailability();
+      setInterval(() => this.checkUpdateAvailability(), 24 * 60 * 60 * 1000);
       $('#settings-licenses-toggle').onclick = event => {
         const card = $('#settings-licenses');
         const open = card.hidden;
@@ -141,11 +158,15 @@
 
     open(name) {
       const dialog = $('#settings-dialog');
-      if (!dialog.open) dialog.showModal();
       this.show(name || this.currentPane);
       const search = $('#settings-search');
       if (search) search.value = '';
       this.filter('');
+      const opened = dialog.open;
+      if (!opened) dialog.showModal();
+      if (!opened || name) {
+        dialog.querySelector('.settings-nav-item[aria-current="true"]')?.focus({ preventScroll: true });
+      }
     },
 
     show(name) {
@@ -276,7 +297,6 @@
         const button = event.target.closest('[data-layout]');
         if (!button) return;
         setGalleryLayout(button.dataset.layout);
-        this.syncLayouts();
       });
       const names = $('#settings-file-names');
       names.onchange = () => {
@@ -341,6 +361,55 @@
         .replace(/^Error:\s*/, '');
     },
 
+    wireAccessibility() {
+      const size = $('#settings-interface-size');
+      const savedSize = localStorage.getItem('interface-size');
+      if ([...size.options].some(option => option.value === savedSize)) size.value = savedSize;
+      if (size.value !== '1') api.setInterfaceSize(Number(size.value));
+      size.onchange = () => {
+        api.setInterfaceSize(Number(size.value));
+        localStorage.setItem('interface-size', size.value);
+      };
+      const reduce = $('#settings-reduce-motion');
+      reduce.checked = localStorage.getItem('reduce-motion') === 'true';
+      document.body.classList.toggle('reduce-motion', reduce.checked);
+      reduce.onchange = () => {
+        document.body.classList.toggle('reduce-motion', reduce.checked);
+        localStorage.setItem('reduce-motion', String(reduce.checked));
+      };
+    },
+
+    showUpdateAvailability(update) {
+      const notice = $('#sidebar-update'), button = $('#settings-check-updates');
+      this.installableUpdateVersion = update.installable ? update.version : null;
+      notice.hidden = !update.available;
+      if (update.available) {
+        notice.title = 'Canvas Pro ' + update.version + ' is available';
+        notice.setAttribute('aria-label', 'Update available. Canvas Pro ' + update.version);
+      } else {
+        notice.removeAttribute('title');
+        notice.removeAttribute('aria-label');
+      }
+      button.textContent = update.installable ? 'Update to ' + update.version : 'Check for Updates';
+    },
+
+    checkUpdateAvailability() {
+      if (this.updating || this.updateCheckInFlight) return this.updateCheckInFlight;
+      const updateApi = this.updateApi || api;
+      this.updateCheckInFlight = updateApi.updateCheck(true).then(update => {
+        if (!update) return;
+        this.showUpdateAvailability(update);
+        const status = $('#settings-update-status');
+        if (update.available) {
+          status.textContent = 'Canvas Pro ' + update.version + ' is available.' +
+            (update.installable ? ' Installing the update will restart the app.' : ' ' + update.reason);
+        } else if (!this.updating) {
+          status.textContent = 'Canvas Pro ' + update.currentVersion + ' is up to date.';
+        }
+      }).catch(() => {}).finally(() => { this.updateCheckInFlight = null; });
+      return this.updateCheckInFlight;
+    },
+
     updateProgress(value) {
       const status = $('#settings-update-status'), bar = $('#settings-update-progress');
       if (!status || !value) return;
@@ -365,7 +434,7 @@
       }
     },
 
-    async checkUpdates() {
+    async checkUpdates(installVersion = null) {
       if (this.updating) return;
       const button = $('#settings-check-updates'), status = $('#settings-update-status'), bar = $('#settings-update-progress');
       const updateApi = this.updateApi || api;
@@ -386,9 +455,11 @@
         else if (value?.phase === 'install') toast('Installing Canvas Pro' + version + '… The app will restart.');
       });
       try {
+        await this.updateCheckInFlight;
         status.textContent = 'Checking GitHub for updates…';
         await this.syncVersion();
         const update = await updateApi.updateCheck();
+        this.showUpdateAvailability(update);
         if (!update.available) {
           status.textContent = 'Canvas Pro ' + update.currentVersion + ' is up to date.';
           toast('Canvas Pro ' + update.currentVersion + ' is up to date.');
@@ -399,6 +470,10 @@
           const message = 'Canvas Pro ' + update.version + ' is available, but it cannot install automatically. ' + update.reason;
           status.textContent = message;
           toast(message);
+          return;
+        }
+        if (update.version !== installVersion) {
+          status.textContent = 'Canvas Pro ' + update.version + ' is available. Installing the update will restart the app.';
           return;
         }
         status.textContent = 'Downloading Canvas Pro ' + update.version + '…';

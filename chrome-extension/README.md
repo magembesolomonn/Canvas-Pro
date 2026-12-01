@@ -17,7 +17,8 @@ If the browser connection needs reinstalling, run `npm run install:extension` fr
 
 ## Capture
 
-- **Alt + Right-click:** hold Option (Alt) and right-click an image, video or background picture to save it straight away. The browser’s own menu and “save the page” behaviour are suppressed, so a picture that hides its address can still be saved. On X, Reddit, Instagram and the other supported sites, a video that hides its download link is resolved through the post itself. The picture under the pointer is what gets saved, even when a video sits beside it.
+- **Option-click:** hold Option (Alt) and click an image or video to save it. Option-right-click saves an image or opens the Canvas Pro video menu.
+- **Instagram:** use **Save Instagram media to Canvas Pro** in the right-click menu if Instagram has placed an overlay above a photo or video. The extension uses the post you clicked to look up a downloadable file when the player has no direct URL.
 - **Drag and drop:** drag an image or a video to the saver that appears at the bottom of the page to save it. The original file is saved, not the small copy the page happens to show.
 - **Save Image to Canvas Pro…:** the right-click menu has one entry for saving media, instead of two entries that did the same thing.
 - **Save Full Page:** the page scrolls while it is captured, and one long image of the whole page is saved.

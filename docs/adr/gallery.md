@@ -72,19 +72,17 @@ Status: accepted. These decisions were recovered from the working tree during th
 
 ## src/infinite-canvas.js
 
-- The infinite view is a justified wall of items that wraps on both axes, so there is no edge to reach. The navigation panels stay above it: items pass behind them while panning. Motion is 1:1 with the pointer or trackpad and coasts briefly when released, like a native scroll view. Only the rows near the viewport are materialised. The wall's geometry is a pure function of `assets` and the viewport, so the rest of the tiling (three pages, measured row pitch, wrapped offsets) is kept as data and row DOM is mounted or recycled as the view moves. A 5,000-item library used to create 45,000 nodes; it now keeps a few hundred at any time.
-- Offsets are measured in screen pixels. paint() wraps them by the scaled page size, which keeps drag and trackpad motion exactly 1:1 at every zoom.
-- A fling follows the speed of the last ~90 ms, not the whole drag: using total displacement made even a slow 100 px drag coast over 1000 px.
+- The infinite view wraps a justified wall in both directions. Wheel and pointer input update screen-pixel offsets directly and queue one paint per frame. Trackpad inertia already arrives in wheel events. Adding another glide introduces acceleration between those events.
+- Only rows near the viewport are mounted. Horizontal page slots rotate at a repeat boundary, and vertical rows keep their logical row index as their CSS positions are rebased. The same visible thumbnail nodes stay in place across both seams, avoiding a second decode and flash.
 - Scale the row to fill the page exactly, which is what makes it justified. The 3px gaps are part of the page width, otherwise neighbouring pages would overlap by the total gap width.
 - Keep tile geometry available for panning and selection. Paint the tile only when its artwork (or its real fallback) can be shown.
 - Rebuilding while more of the library loads must not teleport the wall: keep the same fraction of the old and new scaled tiling.
 - Wide enough that three pages cover the window even at the smallest zoom.
 - Rows are absolutely positioned, so the page needs an explicit width to keep its bounding box (and the seamless tiling) at every zoom.
-- Mount only rows whose screen rectangle can be seen. All three pages keep the same rows so the tiling stays seamless at every wrapped position.
+- Mount the same window of rows in all three pages. The window extends beyond the viewport so incoming thumbnails can finish decoding ahead of a scroll.
 - The gallery is hidden behind the wall but stays in the accessibility tree. Sync it whenever the mode changes so leaving the wall restores the library instead of leaving it inert (and unclickable) afterwards.
 - Keyboard navigation centres an item that moved off-screen; returning from the viewer must not shift the wall beyond the exact restore.
 - Arrow-key navigation follows the wall layout rather than the hidden gallery: lateral keys walk a row, vertical keys pick the nearest column in the neighbouring row. The layout is cached when the wall is built.
-- The global key handler passes KeyboardEvent.key ("ArrowRight"); other callers may use the short form. Accept both so horizontal arrows really walk the row instead of falling through to the vertical branch.
 - If the opened item is still on screen, leave the wall exactly where it was. Only nudge it back when it drifted out of view.
 - Zoom around a screen point, keeping whatever is under it in place. The same helper serves ctrl/pinch wheel and the keyboard zoom shortcuts.
 - Thumbnails are plain images; without this a real mouse drag starts the browser's native image drag and the wall stops receiving pointer moves.

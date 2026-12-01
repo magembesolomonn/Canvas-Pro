@@ -1,6 +1,5 @@
 const SidebarUI = (() => {
   const narrow = matchMedia('(max-width: 1040px)');
-  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   let sidebar, activePill, hoverPill, backdrop, edge, handle;
   let frame = 0, hovered = null, pointer = null, drawerOpen = false, gesture = null;
   let compact = localStorage.getItem('hide-sidebar') === 'true';
@@ -18,6 +17,8 @@ const SidebarUI = (() => {
     if (!sidebar) return;
     const previewOpen = !$('#preview').hidden;
     sidebar.inert = (narrow.matches ? !drawerOpen : compact);
+    const importMenu = $('#import-menu');
+    if (sidebar.inert && importMenu.matches(':popover-open')) importMenu.hidePopover();
     $('main').inert = previewOpen || drawerOpen || document.body.classList.contains('infinite-mode');
     $('#inspector').inert = drawerOpen;
   }
@@ -107,7 +108,7 @@ const SidebarUI = (() => {
     backdrop.style.visibility = '';
   }
 
-  function setDrawer(open, { velocity = 0 } = {}) {
+  function setDrawer(open) {
     const bounds = sidebar.getBoundingClientRect();
     const width = bounds.width;
     const from = Math.max(-width, Math.min(0, bounds.left));
@@ -130,7 +131,7 @@ const SidebarUI = (() => {
       backdrop.style.visibility = 'visible';
     };
     drawerMotion = Motion.animateNumber({
-      from, to: target, velocity,
+      from, to: target,
       render,
       onFinish: () => {
         drawerMotion = null;
@@ -167,7 +168,7 @@ const SidebarUI = (() => {
     const projected = offset + velocity * 140;
     const open = cancel || !moved ? startedOpen :
       startedOpen ? projected > -70 : projected > -width + 70;
-    setDrawer(open, { velocity });
+    setDrawer(open);
   }
 
   function cancelGesture(event) {
@@ -273,11 +274,22 @@ const SidebarUI = (() => {
           path.some(node => node.nodeName === 'BUTTON')) setDrawer(false);
     });
     sidebar.addEventListener('keydown', event => {
-      if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Home','End'].includes(event.key)) event.stopPropagation();
+      if (!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Home','End'].includes(event.key)) return;
+      event.stopPropagation();
+      const row = event.target.closest('nav button');
+      if (!row || event.key === 'ArrowLeft' || event.key === 'ArrowRight') return;
+      const rows = [...sidebar.querySelectorAll('nav button:not(:disabled)')].filter(visible);
+      const index = rows.indexOf(row);
+      if (index < 0) return;
+      event.preventDefault();
+      const next = event.key === 'Home' ? 0 : event.key === 'End' ? rows.length - 1
+        : (index + (event.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length;
+      rows[next].focus();
     });
     document.addEventListener('keydown', event => {
       if (!drawerOpen || document.querySelector('dialog[open]')) return;
       if (event.key === 'Escape') {
+        if ($('#import-menu').matches(':popover-open')) return;
         event.preventDefault(); event.stopImmediatePropagation(); setDrawer(false);
       } else if (event.key === 'Tab') {
         const controls = [...sidebar.querySelectorAll('button:not(:disabled),summary')].filter(visible);

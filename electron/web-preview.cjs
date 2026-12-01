@@ -34,12 +34,13 @@ class WebPreview{
     if(!this.view||!rect)return;
     this.lastRect=rect;
     const [width,height]=this.window.getContentSize();
-    const x=Math.max(0,Math.round(rect.x||0)),y=Math.max(0,Math.round(rect.y||0));
     if(![rect.x,rect.y,rect.width,rect.height].every(Number.isFinite))return;
+    const scale=this.window.webContents.getZoomFactor();
+    const x=Math.max(0,Math.round(rect.x*scale)),y=Math.max(0,Math.round(rect.y*scale));
     this.view.setBounds({
       x:Math.min(x,width),y:Math.min(y,height),
-      width:Math.max(1,Math.min(Math.round(rect.width),Math.max(1,width-x))),
-      height:Math.max(1,Math.min(Math.round(rect.height),Math.max(1,height-y)))
+      width:Math.max(1,Math.min(Math.round(rect.width*scale),Math.max(1,width-x))),
+      height:Math.max(1,Math.min(Math.round(rect.height*scale),Math.max(1,height-y)))
     });
   }
   async open(id,token,rect){

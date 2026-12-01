@@ -14,11 +14,12 @@ const SYNONYMS=[
  ['light','bright','airy']];
 const MEANINGLESS_NAMES=[
  /^image\s*\d*\.?$/i,/^img[\s_-]?\d*\.?$/i,/^photo\s*\d*\.?$/i,/^picture\s*\d*\.?$/i,
- /^pic\s*\d*\.?$/i,/^file\s*\d*\.?$/i,/^untitled(\s*\d*)?$/i,/^unknown(\s*\d*)?$/i,
- /^download(\s*\d*)?$/i,/^temp(\s*\d*)?$/i,/^tmp[\s_-]?\d*$/i,/^scan[\s_-]?\d*$/i,
+ /^pic\s*\d*\.?$/i,/^file\s*\d*\.?$/i,/^untitled([\s_-]*\d*)?$/i,/^unknown(\s*\d*)?$/i,
+ /^download(\s*\(?\d+\)?)?$/i,/^temp(\s*\d*)?$/i,/^tmp[\s_-]?\d*$/i,/^scan[\s_-]?\d*$/i,
  /^new[\s_-]?file(\s*\d*)?$/i,/^screenshot(\s*\d+)?$/i,/^screen[\s_-]?shot(\s*\d+)?$/i,
- /^wechat[\s_-]?image.*$/i,/^pxl[\s_-]?\d+$/i,/^dsc[\s_-]?\d+$/i,/^img[\s_-]?\d+$/i,
- /^screenshot\s+\d{4}-\d{2}-\d{2}.*$/i,/^screen[\s_-]?shot.*$/i,/^\d+$/];
+ /^wechat[\s_-]?image[\s_-]*\d*$/i,/^pxl[\s_-]?\d+(?:_\d+)?$/i,/^dsc[f]?[\s_-]?\d+$/i,
+ /^screen[\s_-]?shot[\s_-]+\d{4}-\d{2}-\d{2}.*$/i,
+ /^clipboard \d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}(?:\.\d+)?Z$/i,/^\d+$/];
 function terms(value){return String(value).toLowerCase().normalize('NFKC').match(/[\p{L}\p{N}]+/gu)||[];}
 function meaninglessName(name){
  const base=String(name||'').replace(/\.[^.]+$/,'').trim();
@@ -55,14 +56,31 @@ function proposedName(asset,text,labels){
   let cleaned=line.replace(/https?:\/\/\S+/g,' ').replace(/[^\p{L}\p{N} ,.'’\-&()/]+/gu,' ').replace(/\s+/g,' ').trim();
   cleaned=cleaned.replace(/\s\S$/,'').trim();
   const words=cleaned.split(' ').filter(Boolean);
-  if(cleaned.length>=3&&words.length<=10&&cleaned.length<=64)return cleaned;
+  if(cleaned.length>=3&&words.length<=10&&cleaned.length<=64)return withExtension(asset,cleaned);
  }
- const day=new Date(asset.imported||Date.now()).toISOString().slice(0,10);
  if(labels&&labels.length){
   const names=labels.map(label=>String(label.label||'').trim()).filter(label=>label&&label.length<=40).slice(0,2);
-  if(names.length)return names.join(' · ')+' · '+day;
+  if(names.length)return withExtension(asset,names.join(' · ')+' · '+importDay(asset));
  }
- const kind={image:'Image',pdf:'Document',video:'Video',audio:'Audio',txt:'Note',md:'Note',csv:'Table'}[asset.ext]||'File';
- return kind+' · '+day;
+ return '';
 }
-module.exports={expand,moodWords,meaninglessName,proposedName};
+function withExtension(asset,title){
+ return asset.ext?title+'.'+asset.ext:title;
+}
+function importDay(asset){
+ return new Date(asset.imported||Date.now()).toISOString().slice(0,10);
+}
+function legacyFallbackName(asset){
+ const kind={image:'Image',pdf:'Document',video:'Video',audio:'Audio',txt:'Note',md:'Note',csv:'Table'}[asset.ext]||'File';
+ return kind+' · '+importDay(asset);
+}
+function captionName(asset,caption){
+ const sentence=String(caption).split(/[.!?](?:\s|$)/,1)[0];
+ const tokens=sentence.replace(/[^\p{L}\p{N} '’-]+/gu,' ').trim().split(/\s+/);
+ const words=tokens.slice(0,10);
+ while(words.join(' ').length>64)words.pop();
+ if(words.length<tokens.length)while(STOPWORDS.has(words.at(-1)?.toLowerCase()))words.pop();
+ const title=words.join(' ').replace(/^\p{L}/u,letter=>letter.toUpperCase());
+ return title.length>=3&&!meaninglessName(title)?withExtension(asset,title):'';
+}
+module.exports={expand,moodWords,meaninglessName,proposedName,legacyFallbackName,captionName};

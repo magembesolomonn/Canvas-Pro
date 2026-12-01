@@ -1,8 +1,9 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
-const {app}=require('electron');
+const {app,nativeImage}=require('electron');
 const {Library}=require('../electron/library.cjs');
+const {palette}=require('../electron/smart-index.cjs');
 const profile=fs.mkdtempSync('/private/tmp/canvas-ui-audit-');
 process.env.ASSET_TEST_MODE='1';
 process.env.AGAGWU_DATA_DIR=profile;
@@ -10,7 +11,13 @@ const lib=new Library(path.join(profile,'Library'));
 require('../electron/main.cjs');
 (async()=>{
  const ids={};
- for(const name of ['Landscape.png','Portrait.png','Square.png'])ids[name]=(await lib.importFile(path.join(__dirname,'fixtures',name))).imported;
+ const insertPalette=lib.db.prepare('INSERT INTO asset_analysis(id,summary,version) VALUES(?,?,1)');
+ for(const name of ['Landscape.png','Portrait.png','Square.png']){
+  const file=path.join(__dirname,'fixtures',name);
+  const {imported:id}=await lib.importFile(file);
+  ids[name]=id;
+  insertPalette.run(id,JSON.stringify({palette:palette(nativeImage.createFromPath(file))}));
+ }
  lib.close();
  await app.whenReady();
  const win=global.assetTestWindow;
@@ -25,11 +32,6 @@ require('../electron/main.cjs');
  };
  await win.setSize(1400,900);
  await run('refresh()');
- for(const id of Object.values(ids)){
-  await global.smartAnalyze(id);
-  await until(()=>run(`(assetById.get('${id}')?.smart?.palette?.length||0)>0`),'palette '+id);
- }
- await run('refresh()');
 
  const spacing=JSON.parse(await run(`(()=>{
   const sidebar=$('.sidebar').getBoundingClientRect();
@@ -43,20 +45,67 @@ require('../electron/main.cjs');
  assert.ok(spacing.addGap>=8,'The collection add button crowds the sidebar edge: '+spacing.addGap+'px');
  assert.ok(spacing.badgeRight<=spacing.sidebarRight,'The count badge overflows the sidebar');
 
+ const galleryA11y=await run(`(()=>{
+  const gallery=$('#gallery');
+  select('${ids['Landscape.png']}');
+  gallery.focus();
+  const option=document.getElementById(gallery.getAttribute('aria-activedescendant'));
+  return {role:gallery.getAttribute('role'),option:option?.getAttribute('role'),
+   selected:option?.getAttribute('aria-selected'),size:option?.getAttribute('aria-setsize')};
+ })()`);
+ assert.deepEqual(galleryA11y,{role:'listbox',option:'option',selected:'true',size:'3'});
+ await run("$('#gallery').dispatchEvent(new KeyboardEvent('keydown',{key:'F10',shiftKey:true,bubbles:true,cancelable:true}))");
+ await until(()=>global.canvasFileMenu?.getMenuItemById('preview'),'keyboard file actions open');
+
  await run(`select('${ids['Landscape.png']}');openPreview()`);
  await until(()=>run("!$('#preview').hidden"),'preview opens');
  const viewer=JSON.parse(await run(`JSON.stringify({mainInert:$('main').inert,inspectorInert:$('#inspector').inert,inspectorVisible:!$('#inspector').hidden})`));
  console.log('VIEWER_INERT',JSON.stringify(viewer));
  assert.equal(viewer.mainInert,true,'The gallery should be inert behind the viewer');
  assert.equal(viewer.inspectorInert,false,'File Details must stay interactive during the viewer');
+ const backdrop=await run(`(()=>{
+  const body=document.body,dark=!body.classList.contains('light-mode'),preference=body.dataset.thumbnailBackground;
+  const read=()=>{
+   const preview=$('#preview');
+   return {window:getComputedStyle(body).backgroundColor,viewer:getComputedStyle(preview).backgroundColor,
+    stage:getComputedStyle($('.preview-body')).backgroundColor,closeButton:!!$('#close-preview')};
+  };
+  body.dataset.thumbnailBackground='automatic';
+  applyAppearance({dark:true});
+  const darkPreview=read();
+  applyAppearance({dark:false});
+  const lightPreview=read();
+  body.dataset.thumbnailBackground='grey';
+  const custom=read();
+  body.dataset.thumbnailBackground=preference;
+  applyAppearance({dark});
+  return {dark:darkPreview,light:lightPreview,custom};
+ })()`);
+ for(const style of Object.values(backdrop)){
+  assert.equal(style.window,style.viewer,'The preview surface should extend behind both side panels');
+  assert.equal(style.stage,'rgba(0, 0, 0, 0)','The media stage should use the shared surface');
+  assert.equal(style.closeButton,false);
+ }
+ assert.notEqual(backdrop.light.viewer,backdrop.dark.viewer);
+ assert.equal(backdrop.custom.viewer,'rgb(146, 146, 146)');
  const blank=JSON.parse(await run(`(()=>{const r=document.querySelector('#preview-content .raster-preview').getBoundingClientRect();for(const [fx,fy] of [[.5,.02],[.02,.5],[.98,.5],[.5,.98]]){const x=Math.round(r.left+r.width*fx),y=Math.round(r.top+r.height*fy);if(document.elementFromPoint(x,y)?.classList.contains('raster-preview'))return JSON.stringify({x,y,hit:'raster-preview'});}return JSON.stringify({hit:document.elementFromPoint(r.left+8,r.top+8)?.className});})()`));
  assert.equal(blank.hit,'raster-preview','The viewer stage is not exposed around the picture');
  win.webContents.sendInputEvent({type:'mouseDown',button:'left',clickCount:1,x:blank.x,y:blank.y});
  win.webContents.sendInputEvent({type:'mouseUp',button:'left',clickCount:1,x:blank.x,y:blank.y});
  await until(()=>run("$('#preview').hidden"),'viewer closes on a stage click');
  console.log('VIEWER_BACKDROP_CLOSE_OK');
+ for(const key of ['Escape','Space']){
+  await run(`openPreview(); $('#preview').dispatchEvent(new KeyboardEvent('keydown',{key:'${key==='Space'?' ':key}',code:'${key}',bubbles:true,cancelable:true}))`);
+  assert.equal(await run("$('#preview').hidden"),true,'Viewer should close with '+key);
+  assert.equal(await run("document.activeElement.id"),'gallery');
+ }
 
  const paletteHex=await run(`assetById.get('${ids['Landscape.png']}').smart.palette[0].hex`);
+ await run(`select('${ids['Landscape.png']}');renderInspector()`);
+ assert.equal(await run("!![...document.querySelectorAll('#inspector h3')].find(heading=>heading.textContent==='Image properties')?.nextElementSibling?.checkVisibility()"),true);
+ await run("$('#search').value='Portrait'; $('#inspector .color-palette .color-swatch').click()");
+ await until(()=>run(`view==='smart' && !catalogHydration && visible.some(asset=>asset.id==='${ids['Landscape.png']}') && mounted.has('${ids['Landscape.png']}')`),'first swatch shows matching images');
+ assert.equal(await run("$('#search').value"),'');
  await run(`showColorDetails('${paletteHex}')`);
  await until(()=>run("!!document.querySelector('#inspector .color-palette .color-swatch')"),'nearby colours render');
  const colours=JSON.parse(await run(`(()=>{
@@ -81,22 +130,107 @@ require('../electron/main.cjs');
  assert.equal(detail.dividers,1,'The colour panel draws more than one explicit divider');
  assert.equal(detail.rowPadding,'7px','The colour stat rows are still cramped');
 
+ const viewButton=await run(`(()=>{
+  const button=$('#view-menu-button');
+  return {text:button.textContent.trim(),label:button.getAttribute('aria-label'),hasIcon:!!button.querySelector('.sf-symbol')};
+ })()`);
+ assert.deepEqual(viewButton,{text:'',label:'View options',hasIcon:true});
  await run(`$('#view-menu-button').click()`);
  await until(()=>run("$('#view-menu').matches(':popover-open')"),'view menu opens');
  const menu=JSON.parse(await run(`(()=>{const groups=[...document.querySelectorAll('#view-menu .view-menu-group')];const rows=groups.map(g=>[...g.querySelectorAll('button')]);const joins=[];for(let i=1;i<rows.length;i++){const a=rows[i-1].at(-1).getBoundingClientRect(),b=rows[i][0].getBoundingClientRect();joins.push(Math.round((b.top-a.bottom)*10)/10);}const before=getComputedStyle(rows[0][0],'::before');return JSON.stringify({groups:groups.length,joins,padding:groups.map(g=>getComputedStyle(g).paddingTop).join(','),fillInset:before.inset,fillTop:before.top,rowGap:Math.round((rows[0][1].getBoundingClientRect().top-rows[0][0].getBoundingClientRect().bottom)*10)/10});})()`));
  console.log('MENU_ROWS',JSON.stringify(menu));
- assert.ok(menu.joins.every(gap=>Math.abs(gap)<=1),'The view menu leaves a dead band between groups: '+menu.joins);
+ assert.equal(menu.groups,4);
+ assert.ok(menu.joins.every(gap=>gap>=16&&gap<=44),'Each divider should have room for its group label: '+menu.joins);
  assert.ok(Math.abs(menu.rowGap)<=1,'The view menu leaves a dead band between rows: '+menu.rowGap);
- assert.equal(menu.padding,'0px,0px,0px,0px','The view menu groups still add padding around the rows');
+ assert.equal(menu.padding,'0px,8px,8px,8px','Each divider gets the same top inset');
  assert.equal(menu.fillTop,'2px','The menu highlight is not inset from the full-height row');
- await run(`$('#view-menu').hidePopover()`);
+ const titleBar=await run(`(()=>{const r=$('.library-header h1').getBoundingClientRect();return {x:Math.round(r.x+3),y:Math.round(r.y+r.height/2)};})()`);
+ win.webContents.sendInputEvent({type:'mouseDown',button:'left',clickCount:1,...titleBar});
+ win.webContents.sendInputEvent({type:'mouseUp',button:'left',clickCount:1,...titleBar});
+ await until(()=>run("!$('#view-menu').matches(':popover-open')"),'View closes from the title bar');
+ assert.equal(await run("$('#toggle-inspector').title"),'File details');
+ assert.match(await run("$('#toggle-inspector .sf-symbol').style.getPropertyValue('--symbol')"),/info.circle/);
 
- const point=JSON.parse(await run(`(()=>{const r=document.querySelector('#inspector .color-palette .color-swatch').getBoundingClientRect();return JSON.stringify({x:r.x+r.width/2,y:r.y+r.height/2});})()`));
+
+ await run("window.colourDetailsBeforeSwitch=$('#inspector .colour-details')");
+ const point=JSON.parse(await run(`(()=>{const r=document.querySelector('#inspector .color-palette .color-swatch').getBoundingClientRect();return JSON.stringify({x:r.x+r.width/2,y:r.y+r.height/2,hex:document.querySelector('#inspector .color-swatch').dataset.hex});})()`));
  win.webContents.sendInputEvent({type:'mouseDown',button:'left',clickCount:1,x:Math.round(point.x),y:Math.round(point.y)});
  win.webContents.sendInputEvent({type:'mouseUp',button:'left',clickCount:1,x:Math.round(point.x),y:Math.round(point.y)});
- await until(()=>run("view==='smart'&&WorkbenchUI.title.startsWith('Files with ')"),'colour navigation');
+ await until(()=>run(`view==='smart'&&WorkbenchUI.color==='${point.hex}'`),'colour navigation');
+ assert.equal(await run("$('#inspector .colour-details')===window.colourDetailsBeforeSwitch && !catalogHydration"),true,'Nearby colours should reuse the inspector and the loaded catalog');
  console.log('COLOUR_NAV',await run("JSON.stringify({view,title:WorkbenchUI.title})"));
 
+ await run(`$('#gallery .card').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))`);
+ await until(()=>global.canvasFileMenu?.getMenuItemById('preview'),'the card menu opens');
+ let display=global.canvasFileMenu;
+ assert.ok(!display.items.some(item=>item.id?.startsWith('background-')));
+ await run(`$('#gallery').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))`);
+ await until(()=>global.canvasFileMenu!==display,'the library background opens its display menu');
+ display=global.canvasFileMenu;
+ assert.deepEqual(display.items.map(item=>item.label),['Show file names','Show dimensions']);
+ display.getMenuItemById('show-dimensions').click();
+ await until(()=>run("!!$('#gallery .thumbnail-dimensions:not([hidden])')?.textContent.includes(' × ')"),'thumbnail dimensions show');
+ assert.equal(await run(`(async()=>{
+  const asset={ext:'png'},host=document.createElement('div');
+  const unavailable=Promise.resolve(null);
+  thumbnailDimensions.set(asset,unavailable);
+  showThumbnailDimensions(asset,host);
+  await unavailable;
+  Object.assign(asset,{width:800,height:600});
+  showThumbnailDimensions(asset,host);
+  return host.textContent;
+ })()`),'800 × 600','The dimensions badge should recover after an unavailable result');
+ const nameToggle=display.getMenuItemById('show-file-names');
+ const namesWereVisible=nameToggle.checked;
+ nameToggle.click();
+ await until(()=>run(`showFileNamesEnabled()===${!namesWereVisible}`),'file name preference changes');
+ await run(`select(visible[0].id);openPreview();$('#preview-content').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))`);
+ await until(()=>global.canvasFileMenu!==display,'file preview opens its display menu');
+ assert.deepEqual(global.canvasFileMenu.items.map(item=>item.label),['Show file names','Show dimensions']);
+ const arrowBackgrounds=await run(`(()=>{
+  const dark=!document.body.classList.contains('light-mode'),backgrounds=[];
+  for(const theme of [false,true]){
+   applyAppearance({dark:theme});
+   for(const button of [$('#previous'),$('#next')])backgrounds.push(getComputedStyle(button).backgroundColor);
+  }
+  applyAppearance({dark});
+  return backgrounds;
+ })()`);
+ assert.deepEqual(arrowBackgrounds,Array(4).fill('rgba(0, 0, 0, 0)'),'Preview arrows should have no box in either theme');
+ await run('closePreview()');
+ await run("setShowDimensions(false);setShowFileNames("+namesWereVisible+")");
+
+ const appearance=await run(`(()=>{
+  const theme=document.body.classList.contains('light-mode'),result=[];
+  for(const light of [false,true]){
+   applyAppearance({dark:!light});
+   const nav=$('#navigation button'),icon=nav.querySelector('.sf-symbol');
+   const input=SidebarUI.inlineCreate('collections'),style=getComputedStyle(input);
+   result.push({icon:getComputedStyle(icon).color,text:getComputedStyle(nav).color,outline:style.outlineStyle,border:style.borderTopWidth});
+   input.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+  }
+  applyAppearance({dark:!theme});
+  return result;
+ })()`);
+ for(const style of appearance){
+  assert.equal(style.icon,style.text);
+  assert.equal(style.outline,'none');
+  assert.equal(style.border,'1px');
+ }
+ await run(`setView('all')`);
+ await until(()=>run("visible.length===3&&mounted.size===3&&!catalogLoading&&!document.body.classList.contains('resizing')"),'all tiles render for zoom');
+ const zoom=await run(`(()=>{
+  setZoomSize(140);
+  for(const card of mounted.values())card._zoomMotion?.cancel();
+  const card=mounted.values().next().value;
+  const from=card.getBoundingClientRect().width;
+  setZoomSize(360);
+  return {from,to:card._position.width,target:layout.target,animated:card.getAnimations().length>0,reduced:Motion.reduced()};
+ })()`);
+ assert.equal(zoom.target,360);
+ assert.ok(zoom.to>zoom.from);
+ assert.equal(zoom.animated,!zoom.reduced);
+ console.log('DISPLAY_AND_ZOOM_OK');
  console.log('UI_AUDIT_OK');
  app.quit();
 })().catch(error=>{console.error('UI_AUDIT_FAILED',error.stack);try{lib.close();}catch{}app.exit(1);});

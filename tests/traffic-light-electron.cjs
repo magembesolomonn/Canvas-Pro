@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const { app } = require('electron');
+const { app, Menu, screen } = require('electron');
 const profile = fs.mkdtempSync('/private/tmp/canvas-traffic-light-');
 process.env.ASSET_TEST_MODE = '1';
 process.env.AGAGWU_DATA_DIR = profile;
@@ -65,6 +65,54 @@ async function assertAligned(selector, label) {
   assert.equal(await run("document.body.classList.contains('resizing')"), true, 'Resize state should be active during a drag');
   await until(() => run("!document.body.classList.contains('resizing')"), 'resize settle');
   console.log('TRAFFIC_LIGHT_AND_RESIZE_STATE_OK');
+
+  const shortcut = (keyCode, modifiers = ['meta']) => {
+    for (const type of ['keyDown', 'keyUp']) win.webContents.sendInputEvent({ type, keyCode, modifiers });
+  };
+  const originalBounds = win.getBounds();
+  const workArea = screen.getDisplayMatching(originalBounds).workArea;
+  const sameBounds = expected => ['x','y','width','height'].every(key => win.getBounds()[key] === expected[key]);
+  shortcut('F', ['meta','shift']);
+  await until(() => sameBounds(workArea), 'fill window shortcut');
+  shortcut('F', ['meta','shift']);
+  await until(() => sameBounds(originalBounds), 'restore window shortcut');
+  if(process.platform==='darwin'){
+    const native=require('../bin/window-shortcuts.node');
+    native.postTestKey(false);
+    await pause(80);
+    assert.ok(sameBounds(originalBounds),'Shift+F alone should leave the window size unchanged');
+    native.postTestKey(true);
+    await until(() => sameBounds(workArea), 'Fn+Shift+F fills the window');
+    native.postTestKey(true);
+    await until(() => sameBounds(originalBounds), 'Fn+Shift+F restores the window');
+  }
+  await run("setZoomSize(230);$('#gallery').focus()");
+  const size = () => run("Number($('#zoom').value)");
+  shortcut('=');
+  shortcut('=');
+  await until(async () => await size() === 290, 'repeated Zoom In');
+  shortcut('-');
+  await until(async () => await size() === 260, 'reverse to Zoom Out');
+  const menu = Menu.getApplicationMenu();
+  const zoomOut = menu.getMenuItemById('zoom-view-out');
+  zoomOut.click(zoomOut, win, {});
+  await until(async () => await size() === 230, 'native menu Zoom Out');
+  assert.equal(win.webContents.getZoomFactor(),1);
+  console.log('FILL_WINDOW_AND_VIEW_ZOOM_SHORTCUTS_OK');
+
+  await run("(async()=>{const board=await api.canvasCreate('Canvas menu audit');await CanvasWorkspace.open(board.id);})()");
+  const blank = await run(`(()=>{
+    const r=CanvasWorkspace.viewport.getBoundingClientRect();
+    for(let y=Math.ceil(r.top+24);y<r.bottom-24;y+=32)for(let x=Math.ceil(r.left+24);x<r.right-24;x+=32){
+      if(document.elementFromPoint(x,y)?.closest('#canvas-viewport'))return {x,y};
+    }
+  })()`);
+  assert.ok(blank,'No canvas surface available for right-click');
+  for(const type of ['mouseDown','mouseUp'])win.webContents.sendInputEvent({type,...blank,button:'right',clickCount:1});
+  await until(()=>run("!!$('#canvas-item-menu')?.matches(':popover-open')"),'canvas context menu');
+  const actions=await run("[...$('#canvas-item-menu').querySelectorAll('button')].map(button=>button.textContent)");
+  assert.deepEqual(actions,['Add text','Named section','Add rectangle','Add ellipse','Browse library','Fit content']);
+  console.log('CANVAS_BLANK_CONTEXT_OK');
   app.quit();
 })().catch(error => { console.error(error); app.exit(1); });
 app.on('will-quit',()=>fs.rmSync(profile,{recursive:true,force:true}));

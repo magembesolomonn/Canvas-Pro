@@ -6,7 +6,7 @@ function renderImportActivity(jobs=importJobs){
  importJobs=jobs;const active=jobs.filter(j=>['queued','running','cancelling'].includes(j.state)).length;
  if(!$('#activity-dialog').open)return;
  const list=$('#import-jobs');
- const animateOrder=matchMedia('(prefers-reduced-motion: no-preference)').matches;
+ const animateOrder=!Motion.reduced();
  const firstTops=new Map();
  if(animateOrder)for(const card of list.children)firstTops.set(card,card.getBoundingClientRect().top);
  if(!jobs.length){list.replaceChildren(el('p','hint','Your imports will appear here.'));return;}
@@ -18,7 +18,7 @@ function renderImportActivity(jobs=importJobs){
  for(const [index,job] of jobs.entries()){
   const card=cards.get(job.id)||el('section','import-job');
   card.dataset.jobId=job.id;
-  if(!previousIds.has(job.id)&&matchMedia('(prefers-reduced-motion: no-preference)').matches){
+  if(!previousIds.has(job.id)&&!Motion.reduced()){
    card.classList.add('is-new');
    const finish=()=>card.classList.remove('is-new');
    card.addEventListener('animationend',finish,{once:true});

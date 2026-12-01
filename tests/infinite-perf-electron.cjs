@@ -33,7 +33,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   assert.ok(built.start < 150, 'Building the wall took too long: ' + built.start + 'ms');
   assert.ok(settled.nodes < 2000, 'The wall materialised ' + settled.nodes + ' nodes; it must virtualise rows');
   assert.equal(settled.model.pitch, 172);
-  assert.equal(settled.model.pageHeight, settled.model.effectiveRows * settled.model.pitch);
+  assert.equal(settled.model.sourceHeight, settled.model.period * settled.model.pitch);
 
   const selectMs = await run(`(()=>{const t=performance.now();for(let i=0;i<40;i++)select(visible[i].id);return +((performance.now()-t)/40).toFixed(2)})()`);
   console.log('WALL_SELECT_MS', selectMs);

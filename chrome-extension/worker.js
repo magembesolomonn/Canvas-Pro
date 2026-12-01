@@ -157,8 +157,10 @@ async function fullPage(tab){
 }
 
 async function runAction(action,tabId){const tab=await tabFor(tabId);if(action==='viewport')return screenshot(tab);if(action==='region')return region(tab);if(action==='fullpage')return fullPage(tab);if(action==='collect')return collect(tab);if(action==='videos')return collect(tab,'videos');if(action==='content')return sendCapture([await inspect(tab.id,'content')],undefined,tab.id);if(action==='bookmark')return sendCapture([{...await inspect(tab.id,'media'),kind:'bookmark'}],undefined,tab.id);throw new Error('Unknown capture action');}
-chrome.runtime.onInstalled.addListener(()=>{chrome.contextMenus.removeAll(()=>{for(const [id,title,contexts]of [['save-image','Save Image to Canvas Pro...',['image','video']],['video','Download video to Canvas Pro',['video']],['audio','Save audio to Canvas Pro',['audio']],['link','Save link to Canvas Pro',['link']],['selection','Save selected text to Canvas Pro',['selection']],['content','Save page content to Canvas Pro',['page']],['viewport','Capture visible page to Canvas Pro',['page']],['region','Capture an area to Canvas Pro',['page']],['fullpage','Capture full page to Canvas Pro',['page']],['collect','Collect images with Canvas Pro',['page']],['videos','Find videos with Canvas Pro',['page','video']]])chrome.contextMenus.create({id,title,contexts,documentUrlPatterns:['http://*/*','https://*/*']});});reinjectQuickSave();});
-const PAGE_SCRIPTS=['activity.js','quick-save.js'];
+chrome.runtime.onInstalled.addListener(()=>{chrome.contextMenus.removeAll(()=>{
+ chrome.contextMenus.create({id:'instagram-media',title:'Save Instagram media to Canvas Pro',contexts:['page','link'],documentUrlPatterns:['https://*.instagram.com/*']});
+ for(const [id,title,contexts]of [['save-image','Save Image to Canvas Pro...',['image','video']],['video','Download video to Canvas Pro',['video']],['audio','Save audio to Canvas Pro',['audio']],['link','Save link to Canvas Pro',['link']],['selection','Save selected text to Canvas Pro',['selection']],['content','Save page content to Canvas Pro',['page']],['viewport','Capture visible page to Canvas Pro',['page']],['region','Capture an area to Canvas Pro',['page']],['fullpage','Capture full page to Canvas Pro',['page']],['collect','Collect images with Canvas Pro',['page']],['videos','Find videos with Canvas Pro',['page','video']]])chrome.contextMenus.create({id,title,contexts,documentUrlPatterns:['http://*/*','https://*/*']});});reinjectQuickSave();});
+const PAGE_SCRIPTS=['social-core.js','activity.js','quick-save.js'];
 async function reinjectInto(tabId){
  if(!Number.isInteger(tabId)) return false;
  try{await chrome.scripting.executeScript({target:{tabId},files:PAGE_SCRIPTS});return true;}catch{return false;}
@@ -197,20 +199,41 @@ function extractableVideoURL(value){
   return '';
  }catch{return '';}
 }
+async function captureInstagramMedia(item,tab){
+ if(!item)throw new Error('Right-click directly on the Instagram photo or video you want to save.');
+ if(item.kind==='video'&&!item.mediaUrl){
+  const source=CanvasSocialCore.postPermalink(item.pageUrl,'instagram.com');
+  if(!source)throw new Error('Open the Instagram post directly and try saving the video again.');
+  const result=await native({op:'instagram-video',pageUrl:source,poster:item.poster});
+  if(!result?.item?.mediaUrl)throw new Error('Instagram did not expose a downloadable video for this post.');
+  item={...item,mediaUrl:result.item.mediaUrl,poster:result.item.poster||item.poster};
+ }
+ return sendCapture([item],undefined,tab.id);
+}
+
 async function captureContext(info,tab){
+ const source=info.frameUrl||info.pageUrl||tab?.url;
+ const instagram=CanvasSocialCore.platformFor(source)==='instagram.com';
+ const instagramMedia=instagram&&['instagram-media','save-image','video'].includes(info.menuItemId);
  const blobVideo=info.menuItemId==='video'&&info.srcUrl?.startsWith('blob:');
- if(info.menuItemId==='save-image'||blobVideo){
+ if(info.menuItemId==='save-image'||blobVideo||instagramMedia){
   const item=await chrome.tabs.sendMessage(tab.id,{type:'focused-media'},{frameId:info.frameId??0}).catch(()=>null);
   if(info.menuItemId==='save-image'&&item?.kind==='video'){
-   if(!item.poster)throw new Error('This player has no separate cover image. Use Download video or open the original page.');
-   const base=await baseFor(tab,info.frameId,item.poster);
-   return sendCapture([{...base,kind:'image',mediaUrl:item.poster,poster:item.poster}],undefined,tab.id);
+   const cover=info.mediaType==='image'?info.srcUrl:item.poster;
+   if(!cover)throw new Error('This player has no separate cover image. Use Download video or open the original page.');
+   const base=await baseFor(tab,info.frameId,cover);
+   return sendCapture([{...base,pageUrl:item.pageUrl||base.pageUrl,kind:'image',mediaUrl:cover,poster:cover}],undefined,tab.id);
+  }
+  if(instagramMedia){
+   const requestedKind=info.menuItemId==='video'||info.mediaType==='video'?'video':'image';
+   if(item&&(info.menuItemId==='instagram-media'||item.kind===requestedKind))return captureInstagramMedia(item,tab);
+   if(!info.srcUrl)throw new Error('Right-click directly on the Instagram photo or video you want to save.');
+   const base=await baseFor(tab,info.frameId,info.srcUrl),url=info.srcUrl;
+   const media=/^data:image\//i.test(url)?{dataUrl:url}:CanvasSocialCore.direct(url)?{mediaUrl:url}:{};
+   if(requestedKind==='image'&&!media.mediaUrl&&!media.dataUrl)throw new Error('Instagram did not expose a downloadable image.');
+   return captureInstagramMedia({...base,kind:requestedKind,...media},tab);
   }
   if(item?.mediaUrl||item?.dataUrl)return sendCapture([item],undefined,tab.id);
-  if(item?.kind==='video'&&CanvasSocialCore.platformFor(item.pageUrl||tab?.url)==='instagram.com'){
-   const resolved=await native({op:'instagram-video',pageUrl:item.pageUrl||tab.url,poster:item.poster}).catch(()=>null);
-   if(resolved?.item?.mediaUrl)return sendCapture([{...item,pageUrl:item.pageUrl||tab.url,...resolved.item}],undefined,tab.id);
-  }
   const extractable=info.menuItemId==='video'&&extractableVideoURL(tab?.url||item?.pageUrl||'');
   if(extractable){
    const base=await baseFor(tab,info.frameId,extractable);
@@ -227,8 +250,27 @@ async function captureContext(info,tab){
 if(['viewport','region','fullpage','collect','content','videos'].includes(info.menuItemId))return runAction(info.menuItemId,tab.id);const base=await baseFor(tab,info.frameId,info.srcUrl);if(info.menuItemId==='selection')return sendCapture([{...base,kind:'content',selection:true,title:base.pageTitle+' — selection',text:info.selectionText||''}],undefined,tab.id);if(info.menuItemId==='link')return sendCapture([{...base,kind:'bookmark',book:false,pageUrl:info.linkUrl,title:info.linkUrl,previewImage:'',siteIcon:''}],undefined,tab.id);const extractableVideo=['video','audio'].includes(info.menuItemId)&&extractableVideoURL(tab?.url||'');if(extractableVideo){return sendCapture([{...base,kind:'video',mediaUrl:extractableVideo,pageUrl:extractableVideo}],undefined,tab.id);}if(['video','audio'].includes(info.menuItemId)&&(!info.srcUrl||info.srcUrl.startsWith('blob:')))return collect(tab,'videos',info.frameId);return sendCapture([{...base,kind:info.menuItemId,...(info.srcUrl?.startsWith('data:image/')?{dataUrl:info.srcUrl}:{mediaUrl:info.srcUrl})}],undefined,tab.id);}
 chrome.contextMenus.onClicked.addListener((info,tab)=>{if(['collect','videos'].includes(info.menuItemId)&&tab?.id&&chrome.sidePanel)chrome.sidePanel.open({tabId:tab.id}).catch(()=>{});captureContext(info,tab).catch(async error=>{await badge('!',true);await progress({id:crypto.randomUUID(),state:'failed',errors:[error.message]},tab?.id);});});
 chrome.commands.onCommand.addListener(command=>runAction(command==='capture-area'?'region':'viewport').catch(async e=>{await badge('!',true);await progress({state:'failed',errors:[e.message]});}));
+function captureQuickMedia(item={},sender){
+ if(!sender.tab?.id)throw new Error('Open a web page first.');
+ const kind=item.kind==='video'?'video':'image';
+ const instagram=CanvasSocialCore.platformFor(sender.url)==='instagram.com';
+ const url=String(item.mediaUrl||item.dataUrl||item.url||'');
+ if(!/^(https?:|data:image\/)/i.test(url)&&!(instagram&&kind==='video'&&!url))throw new Error('This item cannot be saved directly.');
+ const payload={
+  kind,pageUrl:String(item.pageUrl||sender.tab.url||''),pageTitle:String(item.pageTitle||sender.tab.title||''),
+  title:String(item.title||sender.tab.title||'Saved media').slice(0,160),alt:String(item.alt||''),
+  width:Number(item.width)||0,height:Number(item.height)||0,duration:Number(item.duration)||0,
+  poster:String(item.poster||''),thumbnail:String(item.thumbnail||'')
+ };
+ if(url.startsWith('data:'))payload.dataUrl=url;
+ else if(url)payload.mediaUrl=url;
+ if(instagram&&kind==='video'&&item.audioUrl)payload.audioUrl=String(item.audioUrl);
+ return instagram?captureInstagramMedia(payload,sender.tab):sendCapture([payload],undefined,sender.tab.id);
+}
+
 chrome.runtime.onMessage.addListener((message,sender,respond)=>{(async()=>{if(sender.id!==chrome.runtime.id)throw new Error('Invalid capture sender');if(message.type==='social-save'){if(!sender.tab||!CanvasSocialCore.platformFor(sender.url))throw new Error('Post capture is available only on supported platforms.');return captureSocial(message.post,sender.tab);}if(message.type==='social-error'){if(!sender.tab||!CanvasSocialCore.platformFor(sender.url))throw new Error('Invalid social capture');await progress({id:crypto.randomUUID(),state:'failed',title:'Post capture',errors:[String(message.error||'Could not save this post').slice(0,500)]},sender.tab.id);return {};}if(['region-result','cancel-region'].includes(message.type)){const records=pruneRegionRecords((await chrome.storage.session.get('regions')).regions||{}),record=records[message.token];if(!record||record.tabId!==sender.tab?.id||record.expires<Date.now())throw new Error('This capture selection expired. Try again.');delete records[message.token];await chrome.storage.session.set({regions:records});if(message.type==='cancel-region')return {cancelled:true};const rect=message.rect;if(!rect||Object.values(rect).some(n=>!Number.isFinite(n))||rect.x<0||rect.y<0||rect.width<1||rect.height<1||rect.x+rect.width>rect.viewportWidth+1||rect.y+rect.height>rect.viewportHeight+1)throw new Error('Invalid screenshot region');return screenshot(await tabFor(record.tabId),rect);}
-if(message.type==='reinject-quick-save'){const tabId=Number(message.tabId);if(Number.isInteger(tabId))await reinjectInto(tabId);else await reinjectQuickSave();return {reinjected:true};}if(message.type==='quick-save'){if(!sender.tab?.id)throw new Error('Open a web page first.');const item=message.item||{},url=String(item.mediaUrl||item.url||'');if(!/^(https?:|data:image\/)/i.test(url))throw new Error('This item cannot be saved directly.');const kind=item.kind==='video'?'video':'image',base={pageUrl:String(item.pageUrl||sender.tab.url||''),pageTitle:String(item.pageTitle||sender.tab.title||''),title:String(item.title||sender.tab.title||'Saved media').slice(0,160)};const payload={...base,kind,alt:String(item.alt||''),width:Number(item.width)||0,height:Number(item.height)||0,poster:String(item.poster||''),thumbnail:String(item.thumbnail||''),...(url.startsWith('data:')?{dataUrl:url}:{mediaUrl:url})};return sendCapture([payload],undefined,sender.tab.id);}if(!sender.url?.startsWith(chrome.runtime.getURL('')))throw new Error('Capture must be initiated from Canvas Pro.');if(message.type==='reveal-capture')return native({op:'reveal',jobId:message.jobId});if(message.type==='watch-media'){const tab=await tabFor(message.tabId);if(!await chrome.permissions.contains({origins:['http://*/*','https://*/*']}))throw new Error('Allow media scanning in the browser first.');await rehydrateWatchedTabs();watchedMediaTabs.add(tab.id);syncMediaListener();await chrome.storage.session.set({['media-watch:'+tab.id]:{expires:Date.now()+1800000,items:[]}});return {watching:true};}if(message.type==='ping')return native({op:'ping'});if(message.type==='action')return runAction(message.action,message.tabId);if(message.type==='save-batch'){const record=(await chrome.storage.session.get('collection:'+message.collectionId))['collection:'+message.collectionId];if(!record||!Array.isArray(message.indices)||!message.indices.length||message.indices.length>100)throw new Error('Choose up to 100 images.');const items=[...new Set(message.indices)].map(i=>record.items[i]);if(items.some(item=>!item))throw new Error('Invalid image selection');return sendCapture(items,message.folder,[record.tabId,sender.tab?.id]);}throw new Error('Unknown message');})().then(result=>respond({ok:true,result}),async error=>{respond({ok:false,error:error.message});});return true;});
+if(message.type==='reinject-quick-save'){const tabId=Number(message.tabId);if(Number.isInteger(tabId))await reinjectInto(tabId);else await reinjectQuickSave();return {reinjected:true};}if(message.type==='quick-save')return captureQuickMedia(message.item,sender);
+if(!sender.url?.startsWith(chrome.runtime.getURL('')))throw new Error('Capture must be initiated from Canvas Pro.');if(message.type==='reveal-capture')return native({op:'reveal',jobId:message.jobId});if(message.type==='watch-media'){const tab=await tabFor(message.tabId);if(!await chrome.permissions.contains({origins:['http://*/*','https://*/*']}))throw new Error('Allow media scanning in the browser first.');await rehydrateWatchedTabs();watchedMediaTabs.add(tab.id);syncMediaListener();await chrome.storage.session.set({['media-watch:'+tab.id]:{expires:Date.now()+1800000,items:[]}});return {watching:true};}if(message.type==='ping')return native({op:'ping'});if(message.type==='action')return runAction(message.action,message.tabId);if(message.type==='save-batch'){const record=(await chrome.storage.session.get('collection:'+message.collectionId))['collection:'+message.collectionId];if(!record||!Array.isArray(message.indices)||!message.indices.length||message.indices.length>100)throw new Error('Choose up to 100 images.');const items=[...new Set(message.indices)].map(i=>record.items[i]);if(items.some(item=>!item))throw new Error('Invalid image selection');return sendCapture(items,message.folder,[record.tabId,sender.tab?.id]);}throw new Error('Unknown message');})().then(result=>respond({ok:true,result}),async error=>{respond({ok:false,error:error.message});});return true;});
 
 const watchedMediaTabs=new Set();
 const mediaWrites=new Map();

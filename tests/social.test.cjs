@@ -11,8 +11,8 @@ test('X adapter selects the best direct MP4 without collecting quoted posts',()=
 
 test('focused social capture selects one slide beneath an overlay and matches blob videos by poster',()=>{
  const rect=()=>({width:500,height:500});
- const image={localName:'img',currentSrc:'https://cdn.example/slide.jpg',matches:()=>true,getBoundingClientRect:rect};
- const video={localName:'video',currentSrc:'blob:https://www.instagram.com/abc',poster:'https://cdn.example/poster.jpg',
+ const image={localName:'img',closest:()=>null,currentSrc:'https://cdn.example/slide.jpg',matches:()=>true,getBoundingClientRect:rect};
+ const video={localName:'video',closest:()=>null,currentSrc:'blob:https://www.instagram.com/abc',poster:'https://cdn.example/poster.jpg',
    matches:()=>true,getBoundingClientRect:rect,querySelectorAll:()=>[]};
  const overlay={matches:()=>false};
  const metadata={textContent:JSON.stringify([
@@ -22,7 +22,7 @@ test('focused social capture selects one slide beneath an overlay and matches bl
  let underPointer=image;
  const context={
   URL,location:{href:'https://www.instagram.com/p/example/'},
-  document:{title:'Carousel',elementsFromPoint:()=>[overlay,underPointer],querySelectorAll:()=>[metadata]},
+  document:{title:'Carousel',elementsFromPoint:()=>[overlay,underPointer],querySelectorAll:selector=>selector.includes('application/json')?[metadata]:[]},
   getComputedStyle:()=>({visibility:'visible'})
  };
  const fs=require('node:fs');

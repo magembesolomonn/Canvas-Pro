@@ -45,3 +45,12 @@ test('symbol renderer rejects malformed names', async t => {
   const result = await renderer.render(params('../../etc/passwd'));
   assert.equal(result.status, 400);
 });
+
+test('floating player symbols use bundled skip icons without the native helper', async t => {
+  const { root, cacheDir } = fixture(t);
+  fs.writeFileSync(path.join(root, 'src', 'assets', 'symbols', 'gobackward10.png'), 'skip-png');
+  const renderer = new SymbolRenderer({ root, cacheDir, helper: path.join(root, 'missing-tool') });
+  const result = await renderer.render(params('gobackward.10', 'gobackward10'));
+  assert.equal(result.buffer.toString(), 'skip-png');
+  assert.equal((await renderer.render(params('gobackward.10', '../gobackward10'))).status, 400);
+});

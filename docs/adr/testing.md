@@ -115,3 +115,45 @@ Status: accepted. These decisions were recovered from the working tree during th
 - Stub the Reddit extractor result so the post-discovery scenario can run without downloading video.
 - Poll for selection after Show in Library loads the paged catalog.
 - Measure the preview footer after its reveal settles. Image load alone can precede the final layout.
+
+## Invariants and their domains
+
+### Vertical gallery navigation
+
+In masonry and waterfall layouts, `byId` holds the last placement for each ID. For every placement, `columnIndex` is the first offset of that ID in the placement's column. Induct on the number of placements. Appending to a column preserves the first offset of every ID already present. If the new ID is present, the builder retains its first offset. Otherwise the new placement is the first occurrence and its offset equals the previous column length. The last placement for an ID therefore provides the same offset as the old linear search, even for repeated IDs. Adding a navigation step to either offset gives the same destination or boundary fallback. Lookup takes constant time given constant-time map access. Justified layout still uses the nearest card center in the adjacent row.
+
+The Node benchmark built both versions of each layout at 1,440 px using 10,000 unique IDs and cycling aspect ratios from 0.25 to 4.25. Each sample performed 20,000 downward lookups over the last 2,000 IDs and checked the sum of returned indices across versions. After two warm-up samples, the median of seven samples dropped from 535 to 0.34 ms in list mode, 149 to 0.36 ms in masonry, and 148 to 0.36 ms in waterfall. The timings cover neighbor lookup on a prebuilt layout.
+
+### Gallery virtualization
+
+For finite card geometry and nonnegative gaps, every column is ordered by both top and bottom edge. Each placement starts at or after the previous placement's bottom. This also holds for justified layouts because each column has at most one card per row and the next row starts after the previous row's tallest card. Binary search therefore locates the first eligible bottom edge. The subsequent walk stops just before the first ineligible top edge. Inclusive edge comparisons yield exactly the same indices as a linear scan of all placements, including cards touching either viewport boundary. Sorting by source index restores catalog order.
+
+The former ratio guard accepted every positive finite ratio. At 900 px wide, two items with ratios `Number.MIN_VALUE` and `99999` gave masonry and waterfall an infinite total height and justified mode a zero-width first tile. The library accepts both ratios. The layout now falls back to a square whenever the reference width divided by the ratio exceeds `Number.MAX_SAFE_INTEGER`. The regression property also covers finite quotients above that limit.
+
+### Spatial index membership
+
+For finite canvas rectangles with nonnegative dimensions, bounded coordinates, and positive cell size, two closed rectangles that intersect share a grid cell. Take any shared point and floor its coordinates after division by the cell size. Monotonicity of floor places those cell coordinates within the inclusive range of both rectangles. The query visits that cell or includes the item through the large-item set. Candidate IDs are deduplicated and `intersects` removes false positives. Queries above the cell-count threshold use the same predicate on every item. Updating an ID removes its previous memberships before inserting its new ones, so the argument also holds after moves and removals.
+
+### Duplicate fingerprint bands
+
+The eight indexed bands partition a 64-bit fingerprint into disjoint bytes. If the Hamming distance is `d`, each changed band requires a differing bit of its own, so there are at most `d` changed bands and at least `8 − d` equal bands. At the default threshold of six, at least two bands match. The bound is tight whenever all changed bits are in distinct bands. The regression test enumerates all 256 subsets of the bands and checks a single-bit change at every offset.
+
+The previous Workbench index missed both of these pairs. Both counterexamples were reproduced through `Workbench.duplicates` with SQLite fixtures and distinct file hashes.
+
+- At threshold eight, `0000000000000000` and `0101010101010101` differ by eight bits and share zero exact bands.
+- At threshold six, `0000000000000000` and `0100000000000000` differ by one bit and share seven bands. Inserting 400 decoys per shared band between the endpoints evicted the first asset from every shared bucket. Each decoy had `00` in its shared band and `ff` in all other bands, placing it outside the distance threshold of both endpoints.
+
+Workbench now keeps one representative for each valid fingerprint and retains every representative in its exact byte buckets. For thresholds one through seven, two fingerprints within the threshold share at least one exact byte. For thresholds eight through twelve, at least one byte differs by at most one bit, since eight bytes with two or more differences each would imply a distance of at least sixteen. Looking up the exact byte and its eight one-bit variants therefore finds at least one shared bucket. The full Hamming-distance check removes false positives. Identical fingerprints have distance zero and the same distance to every third fingerprint, so connecting copies to their representative preserves connected components. Consequently the Workbench partition matches a brute-force partition of the eligible assets before dismissal, ranking, and display limits. Tests check all twelve thresholds and exercise saturated buckets containing distinct fingerprints.
+
+The review query reads the member metadata it needs directly from `assets`. A regression test returns a single group of 33,000 members, beyond the limit of the former per-ID parameter list. In an isolated SQLite benchmark, the median of three complete calls on 2,000 rows went from 2,035 to 7 ms for identical fingerprints and from 67 to 53 ms for seeded varied fingerprints. Before and after results matched on both fixtures.
+
+### Historical fixes exercised by properties
+
+| Commit | Property |
+| --- | --- |
+| `70398ac` | The Twitter image upgrade preserves the path and other query parameters across file types and source sizes, and a second upgrade returns the same URL. |
+| `fe86d1a` | Playlist, segment, and blob metadata cannot displace a downloadable video across structured-data and Open Graph inputs. |
+| `a48534f` | Equivalent nested recipe section and line encodings preserve the order of the instruction leaves. |
+| `b662c01` | Ordinary reads of cached bookmark previews make no requests across legacy extractor versions. A forced refresh upgrades the preview, and subsequent ordinary reads reuse it. |
+
+These checks cover selected current behaviors. Release commits can combine several changes, and older commits include features later removed from the app, such as Notes. A complete historical bug-to-test inventory remains open.

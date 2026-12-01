@@ -25,15 +25,9 @@ Status: accepted. These decisions were recovered from the working tree during th
 
 ## src/motion.js
 
-- Motion helpers aligned with the app's fluid-interaction goals: respond instantly, animate from the current value, preserve velocity, stay interruptible, and respect reduced motion.
-- Critically damped spring sampled for WAAPI. `from/to` are numbers. `velocity` is in the same units per ms as used by callers.
-- A cubic-bezier can only approximate an ease-out; it cannot carry the spring's momentum or its slight overshoot. Feeding the sampled spring points to CSS `linear()` (supported by Chromium in Electron) reproduces the real curve while keeping this file dependency-free. Sample values are pinned to the 0→1 easing range at the ends; any overshoot in between is kept and left for CSS to clamp (harmless for opacity, a subtle pop for scale).
-- The first rAF timestamp can predate performance.now() inside the same frame; clamping keeps the sample index valid and the spring alive.
-- Interpolate linearly between sampled spring points. The spring model already supplies the curvature; easing again here made numbers land late and overshoot twice.
-- Trigger-anchored reveal: a menu, dialog or popover grows out of the control that opened it instead of expanding from its own centre. The one shared helper keeps the spatial relationship identical everywhere.
-- Two listeners can observe the same open (a pointer handler and the popover's toggle event). One reveal per surface per moment is enough.
-- Keep the origin on (or just outside) the surface so a distant trigger gives direction without stretching the material into an extreme skew.
-- Reveal with the sampled spring so the surface settles with the same character as the app's other spring-driven motion. If construction ever yields an empty/malformed string, keep the old bezier working.
+- Use the 100 ms instant token for reveals and settling. Trigger-anchored reveals use a small scale and opacity change. Drawer and import activity positions settle with a cubic ease-out. System and app reduced-motion preferences bypass these effects.
+- Pointer handlers and popover events can observe the same open. The shared helper reveals a surface once per animation interval and keeps its origin within its bounds.
+- Clamp numeric animation progress because a frame timestamp can precede the time the animation was started.
 
 ## src/panel-resize.js
 

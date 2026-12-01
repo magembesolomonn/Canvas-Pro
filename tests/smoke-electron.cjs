@@ -71,8 +71,22 @@ const previous=$('#previous').getBoundingClientRect(),counter=$('#preview-index'
   }
   const audio=await evalJS("assets.find(a=>a.ext==='m4a')?.id");
   if(audio){const result=await evalJS(`(async()=>{select('${audio}');openPreview();const info=await window.library.mediaInfo('${audio}',true);return {duration:info.duration,peaks:info.peaks?.length,artwork:info.artwork,playing:!previewPlayer.media.paused,controls:!!document.querySelector('.full-player .seek'),nativeControls:previewPlayer.media.controls};})()`);console.log('AUDIO',JSON.stringify(result));if(result.peaks!==512)throw new Error('Audio waveform was not generated');await evalJS('closePreview()');}
-  await evalJS("setView('audio')");
-  const hover=await evalJS(`(async()=>{const card=document.querySelector('.card');card.dispatchEvent(new PointerEvent('pointerenter',{pointerType:'mouse'}));await new Promise(resolve=>setTimeout(resolve,400));const playing=!!hoverPlayer&&!hoverPlayer.media.paused;card.dispatchEvent(new PointerEvent('pointerleave',{pointerType:'mouse'}));return {playing,released:hoverPlayer===null};})()`);console.log('HOVER',JSON.stringify(hover));if(!hover.playing||!hover.released)throw new Error('Hover playback failed');await new Promise(resolve=>setTimeout(resolve,1000));
+  const hover=await evalJS(`(async()=>{
+    setView('audio');
+    const wait=()=>new Promise(resolve=>setTimeout(resolve,25));
+    let card;
+    for(let i=0;i<120&&!card;i++){
+      const audio=visible.find(asset=>asset.ext==='wav');
+      if(audio&&!catalogLoading)card=mounted.get(audio.id);
+      if(!card)await wait();
+    }
+    if(!card)return {playing:false,released:false};
+    card.dispatchEvent(new PointerEvent('pointerenter',{pointerType:'mouse'}));
+    for(let i=0;i<120&&(!hoverPlayer||hoverPlayer.media.paused);i++)await wait();
+    const playing=!!hoverPlayer&&!hoverPlayer.media.paused;
+    card.dispatchEvent(new PointerEvent('pointerleave',{pointerType:'mouse'}));
+    return {playing,released:hoverPlayer===null};
+  })()`);console.log('HOVER',JSON.stringify(hover));if(!hover.playing||!hover.released)throw new Error('Hover playback failed');await new Promise(resolve=>setTimeout(resolve,1000));
   if(audio){const audioSpace=await evalJS(`(async()=>{
     const card=document.querySelector('.card[data-id="${audio}"]');card.dispatchEvent(new PointerEvent('pointerenter',{pointerType:'mouse'}));
     await new Promise(r=>setTimeout(r,250));
@@ -101,15 +115,34 @@ const previous=$('#previous').getBoundingClientRect(),counter=$('#preview-index'
     return {waveHeight,fallbackVisible,inspectorFallback,inspectorArtwork,naturalRatio,dimensions,searchOutline};
   })()`);console.log('PREVIEW_POLISH',JSON.stringify(polish));
   if(polish.waveHeight>200||!polish.fallbackVisible||!polish.inspectorFallback||!polish.inspectorArtwork||!polish.naturalRatio||!/^\d+ × \d+$/.test(polish.dimensions)||polish.searchOutline!=='none')throw new Error('Audio, inspector, dimensions or search styling regression');
-  await evalJS(`setView('all');const fixture=assets.find(a=>a.ext==='wav');select(fixture.id);openPreview()`);
+  await evalJS(`(async()=>{
+    setView('audio');
+    let fixture;
+    for(let i=0;i<120&&!(fixture=visible.find(a=>a.ext==='wav'));i++)await new Promise(resolve=>setTimeout(resolve,25));
+    if(!fixture)throw Error('Audio fixture did not load');
+    select(fixture.id);
+    openPreview();
+  })()`);
 
-  const keyboard=await evalJS(`(()=>{const canvas=document.querySelector('.full-player canvas');canvas.focus();canvas.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));return {closed:document.querySelector('#preview').hidden};})()`);console.log('KEYBOARD',JSON.stringify(keyboard));if(!keyboard.closed)throw new Error('Escape failed after waveform focus');
+  const keyboard=await evalJS(`(async()=>{
+    const wave=()=>document.querySelector('#preview .audio-stage canvas');
+    for(let i=0;i<120&&!wave();i++)await new Promise(resolve=>setTimeout(resolve,25));
+    const canvas=wave();
+    if(!canvas)return {closed:false,waveform:false};
+    canvas.focus();
+    canvas.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+    return {closed:$('#preview').hidden,waveform:true};
+  })()`);console.log('KEYBOARD',JSON.stringify(keyboard));if(!keyboard.closed)throw new Error('Escape failed after waveform focus');
   const zoom=await evalJS(`(()=>{setView('all');const g=$('#gallery');g.scrollTop=layout.height*.8;renderWindow();const before=AssetLayout.anchorAt(layout,g.scrollTop,g.clientHeight);$('#zoom').value=360;$('#zoom').dispatchEvent(new Event('input'));const position=layout.byId.get(before.id);return {mounted:mounted.size,anchorError:Math.abs(g.scrollTop-(position.y+before.offset*position.width/before.width))};})()`);console.log('ZOOM',JSON.stringify(zoom));if(zoom.anchorError>2||zoom.mounted>100)throw new Error('Zoom anchor failed');
   await evalJS(`setView('image');$('#search').value='study';render();`);
   await new Promise(resolve=>setTimeout(resolve,800));
   const masonry=await evalJS(`(()=>{const expected={Portrait:2/3,Square:1,Landscape:16/9};const values=visible.map(a=>({name:a.name,ratio:a.aspectRatio,height:layout.byId.get(a.id).surfaceHeight,expected:expected[a.name.split(' ')[0]]}));return {values,distinctHeights:new Set(values.map(a=>Math.round(a.height))).size};})()`);console.log('MASONRY',JSON.stringify(masonry));if(masonry.distinctHeights!==3||masonry.values.some(a=>Math.abs(a.ratio-a.expected)>.005))throw new Error('Native image aspect ratios were flattened');
   fs.writeFileSync('/private/tmp/asset-library-masonry.png',(await win.webContents.capturePage()).toPNG());
-  const multiple=await evalJS(`(async()=>{setView('all');$('#gallery').scrollTop=0;$('#gallery').focus();select(visible[0].id);$('#gallery').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',shiftKey:true,bubbles:true}));$('#gallery').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',shiftKey:true,bubbles:true}));await new Promise(resolve=>requestAnimationFrame(resolve));const grown=selection.ids.size,stack=document.querySelectorAll('.stack-card').length;$('#gallery').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft',shiftKey:true,bubbles:true}));const shrunk=selection.ids.size;select(visible[5].id,{metaKey:true});const additive=selection.ids.size;await bulkAction({type:'tags',tags:['Integration selection']});return {grown,stack,shrunk,additive,tagged:selection.values().every(id=>assetById.get(id).tags.includes('Integration selection'))};})()`);console.log('MULTI_SELECTION',JSON.stringify(multiple));if(multiple.grown!==3||multiple.stack!==3||multiple.shrunk!==2||multiple.additive!==3||!multiple.tagged)throw new Error('Multi-selection or bulk actions failed');
+  const multiple=await evalJS(`(async()=>{
+    setView('all',null,false,{clearSearch:true});
+    for(let i=0;i<120&&visible.length<6;i++)await new Promise(resolve=>setTimeout(resolve,25));
+    if(visible.length<6)throw Error('Library fixtures did not load');
+    $('#gallery').scrollTop=0;$('#gallery').focus();select(visible[0].id);$('#gallery').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',shiftKey:true,bubbles:true}));$('#gallery').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',shiftKey:true,bubbles:true}));await new Promise(resolve=>requestAnimationFrame(resolve));const grown=selection.ids.size,stack=document.querySelectorAll('.stack-card').length;$('#gallery').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft',shiftKey:true,bubbles:true}));const shrunk=selection.ids.size;select(visible[5].id,{metaKey:true});const additive=selection.ids.size;await bulkAction({type:'tags',tags:['Integration selection']});return {grown,stack,shrunk,additive,tagged:selection.values().every(id=>assetById.get(id).tags.includes('Integration selection'))};})()`);console.log('MULTI_SELECTION',JSON.stringify(multiple));if(multiple.grown!==3||multiple.stack!==3||multiple.shrunk!==2||multiple.additive!==3||!multiple.tagged)throw new Error('Multi-selection or bulk actions failed');
   const sidebar=await evalJS(`(()=>{const width=$('#gallery').clientWidth;$('#toggle-sidebar').click();renderWindow();const hidden=document.body.classList.contains('hide-sidebar'),expanded=$('#gallery').clientWidth>width;$('#toggle-sidebar').click();renderWindow();return {hidden,expanded,restored:!document.body.classList.contains('hide-sidebar')};})()`);console.log('SIDEBAR',JSON.stringify(sidebar));if(!sidebar.hidden||!sidebar.expanded||!sidebar.restored)throw new Error('Sidebar toggle failed');
   await new Promise(resolve=>setTimeout(resolve,100));fs.writeFileSync('/private/tmp/canvas-pro-selection.png',(await win.webContents.capturePage()).toPNG());
   console.log('RENDERER_ERRORS',JSON.stringify(errors));console.log('SMOKE_OK',process.env.AGAGWU_DATA_DIR);app.quit();

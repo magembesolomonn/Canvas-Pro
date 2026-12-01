@@ -1,6 +1,7 @@
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const {DEFAULT_DISTANCE,distance,bands:fingerprintBands,token:tokenFor}=require('./perceptual-hash.cjs');
 const fields=['name','notes','url','rating','favorite','trash','tags','folders'];
+const byteBitMasks = [1, 2, 4, 8, 16, 32, 64, 128];
 function keepScore(asset){const tags=JSON.parse(asset.tags||'[]').length;return (asset.notes?1e15:0)+(tags?1e14:0)+(asset.favorite?1e13:0)+asset.size;}
 class Workbench{
  constructor(library){this.library=library;this.db=library.db;this.undo=[];this.redo=[];this.backingUp=false;this.db.exec(`CREATE TABLE IF NOT EXISTS presentation(key TEXT PRIMARY KEY,value TEXT NOT NULL);CREATE TABLE IF NOT EXISTS library_preferences(key TEXT PRIMARY KEY,value TEXT NOT NULL);CREATE TABLE IF NOT EXISTS duplicate_dismissals(token TEXT PRIMARY KEY,ids TEXT NOT NULL,at TEXT NOT NULL);`);}
@@ -16,11 +17,10 @@ class Workbench{
  async runBackup(destination){if(this.backingUp||this.library.deleting.size)throw Error('Wait for the current backup or deletion to finish.');const real=path.resolve(destination),root=fs.realpathSync(this.library.root);if(real===root||real.startsWith(root+path.sep))throw Error('Save backups outside the current library.');this.backingUp=true;let made=false;try{await fs.promises.mkdir(real);made=true;this.db.prepare('VACUUM INTO ?').run(path.join(real,'library.sqlite'));const {DatabaseSync}=require('node:sqlite'),snapshot=new DatabaseSync(path.join(real,'library.sqlite'),{readOnly:true});let originals;try{originals=snapshot.prepare('SELECT stored FROM assets').all();}finally{snapshot.close();}await fs.promises.mkdir(path.join(real,'originals'));for(const record of originals){const source=path.resolve(root,record.stored);if(path.dirname(source)!==path.join(root,'originals')||!(await fs.promises.lstat(source)).isFile()||(await fs.promises.lstat(source)).isSymbolicLink())throw Error('Backup stopped: an original is missing or unsafe. Run Library health.');await fs.promises.copyFile(source,path.join(real,record.stored));}for(const dir of ['thumbnails','media-v2'])if(fs.existsSync(path.join(root,dir)))await fs.promises.cp(path.join(root,dir),path.join(real,dir),{recursive:true,filter:source=>!fs.lstatSync(source).isSymbolicLink()});const info={at:new Date().toISOString(),path:real};this.pref('lastBackup',info);return info;}catch(e){if(made)await fs.promises.rm(real,{recursive:true,force:true});throw e;}finally{this.backingUp=false;}}
  async duplicates({threshold = DEFAULT_DISTANCE} = {}) {
   const limit = Math.max(1, Math.min(12, Math.round(Number(threshold) || DEFAULT_DISTANCE)));
-  const rows = this.db.prepare(`SELECT id,name,size,ext,hash,phash,imported,notes,favorite,tags FROM assets WHERE trash=0 AND phash IS NOT NULL AND phash<>''`).all();
+  const rows = this.db.prepare(`SELECT id,name,size,ext,hash,phash,imported,notes,favorite,tags,folders FROM assets WHERE trash=0 AND phash IS NOT NULL AND phash<>''`).all();
   const pending = this.library.phashPending();
   if (rows.length < 2) return { groups: [], pending, total: rows.length, scanned: rows.length, threshold: limit };
   const dismissed = new Set(this.db.prepare('SELECT token FROM duplicate_dismissals').all().map(row => row.token));
-  const byId = new Map(rows.map(row => [row.id, row]));
   const parent = new Map(), rank = new Map();
   const root = id => {
     let node = id;
@@ -44,16 +44,29 @@ class Workbench{
     else byHash.set(row.hash, row.id);
   }
 
-  const buckets = new Map();
+  const buckets = new Map(), representatives = new Map();
   for (const row of rows) {
-    for (const band of fingerprintBands(row.phash)) {
-      let bucket = buckets.get(band);
-      if (!bucket) { bucket = []; buckets.set(band, bucket); }
-      for (const other of bucket) {
-        if (distance(row.phash, byId.get(other).phash) <= limit) union(other, row.id);
+    const representative = representatives.get(row.phash);
+    if (representative) {
+      union(representative.id, row.id);
+      continue;
+    }
+    const keys = fingerprintBands(row.phash);
+    if (!keys.length) continue;
+    const candidateKeys = limit < 8 ? keys : keys.flatMap(key => [key, ...byteBitMasks.map(mask => key ^ mask)]);
+    const checked = new Set();
+    for (const key of candidateKeys) {
+      for (const other of buckets.get(key) || []) {
+        if (checked.has(other)) continue;
+        checked.add(other);
+        if (distance(row.phash, other.phash) <= limit) union(other.id, row.id);
       }
-      bucket.push(row.id);
-      if (bucket.length > 400) bucket.shift();
+    }
+    representatives.set(row.phash, row);
+    for (const key of keys) {
+      let bucket = buckets.get(key);
+      if (!bucket) buckets.set(key, bucket = []);
+      bucket.push(row);
     }
   }
 
@@ -64,8 +77,6 @@ class Workbench{
     clusters.get(key).push(row);
   }
 
-  const interesting = rows.filter(row => clusters.get(root(row.id)).length > 1);
-  const records = new Map(this.library.list(interesting.map(row => row.id)).map(asset => [asset.id, asset]));
   const groups = [];
   for (const members of clusters.values()) {
     if (members.length < 2) continue;
@@ -73,8 +84,8 @@ class Workbench{
     const token = tokenFor(ids);
     if (dismissed.has(token)) continue;
     let smallest = 64;
-    for (let i = 0; i < members.length; i++) {
-      for (let j = i + 1; j < members.length; j++) {
+    for (let i = 0; i < members.length && smallest > 0; i++) {
+      for (let j = i + 1; j < members.length && smallest > 0; j++) {
         smallest = Math.min(smallest, distance(members[i].phash, members[j].phash));
       }
     }
@@ -90,7 +101,7 @@ class Workbench{
       savings: Math.max(0, total - keep.size),
       size: total,
       members: members.map(member => {
-        const asset = records.get(member.id) || {};
+        const folders = JSON.parse(member.folders);
         return {
           id: member.id,
           name: member.name,
@@ -99,8 +110,8 @@ class Workbench{
           imported: member.imported,
           notes: member.notes || '',
           favorite: Boolean(member.favorite),
-          tags: Array.isArray(asset.tags) ? asset.tags : JSON.parse(member.tags || '[]'),
-          folders: Array.isArray(asset.folders) ? asset.folders : []
+          tags: JSON.parse(member.tags || '[]'),
+          folders: Array.isArray(folders) ? folders : []
         };
       }).sort((a, b) => (a.id === keep.id ? -1 : b.id === keep.id ? 1 : b.size - a.size))
     });

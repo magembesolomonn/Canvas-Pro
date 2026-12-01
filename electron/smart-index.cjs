@@ -1,7 +1,10 @@
 const VISUAL_EXTENSIONS="'jpg','jpeg','jfif','jpe','png','webp','gif','avif','heic','heif','tiff','tif','bmp','svg','psd','eps','pdf','mp4','mov','m4v','webm'";
 const fs=require('node:fs'),path=require('node:path');
 const {execFile}=require('node:child_process'),{promisify}=require('node:util');const execute=promisify(execFile);
-const {expand,moodWords,meaninglessName,proposedName}=require('./smart-language.cjs');
+const {expand,moodWords,meaninglessName,proposedName,legacyFallbackName,captionName}=require('./smart-language.cjs');
+function needsCaption(asset,originalName){
+ return meaninglessName(asset.name)||(!!originalName&&asset.name===legacyFallbackName(asset));
+}
 const TEXT_MODEL='natural-language-en-v1';
 const TEXT_CHUNKS=12;
 function textChunks(text){
@@ -67,11 +70,14 @@ const visualRetryDelays=[1,5,30,60].map(minutes=>minutes*60000);
 const colors={red:[210,55,55],orange:[225,135,40],yellow:[220,205,60],green:[65,150,75],blue:[50,110,200],purple:[135,75,175],pink:[215,125,165],brown:[125,90,55],black:[25,25,25],white:[235,235,235],grey:[135,135,135]};
 function palette(image){if(!image||image.isEmpty())return [];const {width,height}=image.getSize(),scale=Math.min(1,64/Math.max(width,height));const tiny=scale===1?image:image.resize({width:Math.max(1,Math.round(width*scale)),height:Math.max(1,Math.round(height*scale))});const bytes=tiny.toBitmap(),bins=new Map();for(let i=0;i<bytes.length;i+=4){if(bytes[i+3]<128)continue;const b=bytes[i],g=bytes[i+1],r=bytes[i+2],key=(r>>5)*64+(g>>5)*8+(b>>5),bin=bins.get(key)||[0,0,0,0];bin[0]+=r;bin[1]+=g;bin[2]+=b;bin[3]++;bins.set(key,bin);}const chosen=[];for(const bin of [...bins.values()].sort((a,b)=>b[3]-a[3])){const rgb=bin.slice(0,3).map(v=>Math.round(v/bin[3]));if(chosen.some(c=>c.rgb.reduce((n,v,i)=>n+(v-rgb[i])**2,0)<1800))continue;const hex='#'+rgb.map(v=>v.toString(16).padStart(2,'0')).join('');let color='grey',distance=Infinity;for(const [name,value]of Object.entries(colors)){const d=value.reduce((n,v,i)=>n+(v-rgb[i])**2,0);if(d<distance){distance=d;color=name;}}chosen.push({hex,name:color,rgb});if(chosen.length===6)break;}return chosen.map(({hex,name})=>({hex,name}));}
 class SmartIndex{
+ captionCandidates;
+ captionScanPending=true;
  constructor({library,thumbnail,nativeImage,onUpdate=()=>{},onWork=()=>{},delay=()=>650,testMode=false}){Object.assign(this,{library,thumbnail,nativeImage,onUpdate,onWork,delay});this.db=library.db;this.closed=false;this.paused=testMode;this.powerPause=null;this.queue=new Set();this.textQueue=new Set();this.stateCache=null;this.db.exec(`CREATE TABLE IF NOT EXISTS asset_analysis(id TEXT PRIMARY KEY REFERENCES assets(id) ON DELETE CASCADE,summary TEXT NOT NULL DEFAULT '{}',text TEXT NOT NULL DEFAULT '',vector BLOB,model TEXT,version INTEGER NOT NULL DEFAULT 0,text_vector BLOB);
     CREATE TABLE IF NOT EXISTS asset_chunks(id TEXT PRIMARY KEY REFERENCES assets(id) ON DELETE CASCADE,chunk INTEGER NOT NULL,vector BLOB NOT NULL,model TEXT NOT NULL);CREATE VIRTUAL TABLE IF NOT EXISTS smart_fts USING fts5(id UNINDEXED,body,tokenize='unicode61');CREATE TRIGGER IF NOT EXISTS smart_delete AFTER DELETE ON assets BEGIN DELETE FROM smart_fts WHERE id=old.id;END;`);if(!this.db.prepare("SELECT 1 FROM pragma_table_info('asset_analysis') WHERE name='text_vector'").get())this.db.exec('ALTER TABLE asset_analysis ADD COLUMN text_vector BLOB');this.db.prepare("UPDATE asset_analysis SET summary=json_set(summary,'$.visualRetry',MIN(json_extract(summary,'$.visualRetry'),?), '$.visualAttempts',1) WHERE json_extract(summary,'$.visualRetry') IS NOT NULL AND json_extract(summary,'$.visualAttempts') IS NULL").run(Date.now()+visualRetryDelays[0]);library.onAssetChanged=id=>this.changed(id);this.timer=setTimeout(()=>this.pump(),1500);this.timer.unref();}
  info(id){const row=this.db.prepare('SELECT summary FROM asset_analysis WHERE id=?').get(id);return row?JSON.parse(row.summary):null;}
  changed(id){
   if(this.closed)return;
+  this.captionScanPending=true;
   try{
    if(this.textQueue.size<2000)this.textQueue.add(id);
    if(this.info(id)?.state!=='indexed'||(['url','webloc'].includes(this.library.asset(id).ext)&&!this.info(id)?.palette?.length)){
@@ -117,7 +123,7 @@ class SmartIndex{
  }
  state(){if(this.stateCache&&this.stateCache.expires>Date.now())return this.stateCache.value;const total=this.db.prepare('SELECT COUNT(*) n FROM assets WHERE trash=0').get().n,indexed=this.db.prepare('SELECT COUNT(*) n FROM asset_analysis s JOIN assets a ON a.id=s.id WHERE s.version=1 AND a.trash=0').get().n,visual=this.db.prepare('SELECT COUNT(*) n FROM asset_analysis s JOIN assets a ON a.id=s.id WHERE s.model=? AND s.vector IS NOT NULL AND a.trash=0').get(MODEL).n;const visualRemaining=this.db.prepare(`SELECT COUNT(*) n FROM assets a LEFT JOIN asset_analysis s ON s.id=a.id
      WHERE a.trash=0 AND s.vector IS NULL AND a.ext IN (${VISUAL_EXTENSIONS})`).get().n;const failed=this.db.prepare("SELECT COUNT(*) n FROM asset_analysis s JOIN assets a ON a.id=s.id WHERE a.trash=0 AND json_extract(s.summary,'$.state')='unavailable'").get().n;const value={total,indexed,visual,visualRemaining,failed,paused:this.paused,powerPause:this.powerPause,running:!!this.active};this.stateCache={expires:Date.now()+500,value};return value;}
- pause(value){this.paused=!!value;if(this.paused)this.activeController?.abort();this.schedule();this.onWork();return this.state();}
+ pause(value){this.paused=!!value;if(this.paused)this.activeController?.abort();else this.captionScanPending=true;this.schedule();this.onWork();return this.state();}
  setPowerPause(reason){
    if(this.powerPause===reason)return;
    this.powerPause=reason;
@@ -166,23 +172,26 @@ class SmartIndex{
        this.putChunks(id,vectors);
       }
      }
-     let renamed='',originalName='';
-     if(meaninglessName(a.name)){
-      const proposed=proposedName(a,extracted,labels);
-      if(proposed&&proposed!==a.name&&proposed.length<=120){
-       originalName=a.name;
-       try{this.library.update(id,{name:proposed});renamed=proposed;}catch{}
+     if(this.closed||signal?.aborted||this.library.deleting.has(id))return;
+     const current=this.library.asset(id);
+     if(current.trash)return;
+     let renamed='';
+     const old=this.info(id)||{};
+     if(meaninglessName(current.name)){
+      const proposed=proposedName(current,extracted,labels);
+      if(proposed&&proposed!==current.name&&proposed.length<=120){
+       this.library.update(id,{name:proposed});renamed=proposed;
       }
      }
-     const old=this.info(id)||{};
      this.put(id,{text:error&&!extracted?undefined:extracted,summary:{
        palette:swatches.length?swatches:old.palette||[],
        ...(error&&!extracted?{}:{excerpt:extracted.replace(/\s+/g,' ').slice(0,500)}),
        tags:[...(old.tags||[]),...labels.map(label=>label.label),...swatches.map(color=>color.name)],
        state:error?'unavailable':'indexed',error,analyzedAt:Date.now(),
-       ...(originalName?{originalName}:{})
+       ...(renamed?{originalName:old.originalName||current.name}:{})
      },version:1,...(textVector?{text_vector:textVector}:{})});
      if(renamed)this.onUpdate({id,smart:this.indexText(id),name:renamed});
+     else if(visual&&needsCaption(current,old.originalName)&&!old.caption&&!old.captionUnavailable){this.captionScanPending=true;this.onWork();}
    }catch(error){
      if(!this.closed&&!signal?.aborted){
        try{this.put(id,{summary:{state:'unavailable',error:error.message},version:1});}catch{}
@@ -268,26 +277,34 @@ class SmartIndex{
  }
  caption(id,text){
   const value=String(text||'').trim().slice(0,400);
-  if(!value)return null;
-  let renamed='';
-  try{
-   const a=this.library.asset(id);
-   const summary={...(this.info(id)||{}),caption:value};
-   if(meaninglessName(a.name)){
-    const proposed=proposedName(a,value,[]);
-    if(proposed&&proposed!==a.name&&proposed.length<=120){
-     summary.originalName=summary.originalName||a.name;
-     try{this.library.update(id,{name:proposed});renamed=proposed;}catch{}
-    }
-   }
-   this.put(id,{summary});
-   if(renamed)this.onUpdate({id,smart:this.indexText(id),name:renamed});
-   return this.info(id)||summary;
-  }catch{
-   const summary={...(this.info(id)||{}),caption:value};
-   this.put(id,{summary:{caption:value}});
-   return summary;
+  if(this.library.deleting.has(id))return null;
+  const asset=this.library.asset(id);
+  if(asset.trash)return null;
+  if(!value)return this.put(id,{summary:{captionUnavailable:true}});
+  const originalName=this.info(id)?.originalName;
+  const summary={caption:value,captionUnavailable:undefined};
+  const name=needsCaption(asset,originalName)?captionName(asset,value):'';
+  if(name&&name!==asset.name){
+   this.library.update(id,{name});
+   summary.originalName=originalName||asset.name;
   }
+  const smart=this.put(id,{summary});
+  if(summary.originalName)this.onUpdate({id,smart,name});
+  return smart;
+ }
+
+ nextCaptionWork(){
+  if(this.paused||this.powerPause||!this.captionScanPending)return null;
+  if(!this.captionCandidates){
+   this.db.function('canvas_needs_caption',{deterministic:true},(name,ext,imported,originalName)=>Number(needsCaption({name,ext,imported},originalName)));
+   this.captionCandidates=this.db.prepare(`SELECT a.id FROM assets a JOIN asset_analysis s ON s.id=a.id
+    WHERE a.trash=0 AND s.version=1 AND a.ext IN (${VISUAL_EXTENSIONS})
+    AND json_extract(s.summary,'$.caption') IS NULL AND json_extract(s.summary,'$.captionUnavailable') IS NULL
+    AND canvas_needs_caption(a.name,a.ext,a.imported,json_extract(s.summary,'$.originalName')) LIMIT 1`);
+  }
+  const id=this.captionCandidates.get()?.id;
+  if(!id)this.captionScanPending=false;
+  return id;
  }
  deferVisual(id,now=Date.now()){
    const previous=this.info(id)?.visualAttempts||0;

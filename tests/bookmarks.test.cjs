@@ -38,9 +38,8 @@ test('social bookmarks keep post text separate from page chrome and retain galle
  }
 });
 
-test('a cached plain link stays offline until its preview is opened, then upgrades to the recipe',async()=>{
+test('cached previews across extractor versions stay offline until explicitly upgraded',async()=>{
  const dir=fs.mkdtempSync('/private/tmp/canvas-bookmark-upgrade-'),library=new Library(dir);
- const url='https://recipes.example.com/chili';
  const html='<html><head><title>Chili</title><script type="application/ld+json">'+JSON.stringify({'@type':'Recipe',name:'Chili',recipeIngredient:['Salt','Pepper'],recipeInstructions:['Cook.']})+'</script></head></html>';
  let requests=0;
  const service=new Bookmarks({library,fetcher:async target=>{
@@ -49,17 +48,23 @@ test('a cached plain link stays offline until its preview is opened, then upgrad
   return new Response(html,{headers:{'content-type':'text/html'},url:String(target)});
  }});
  try{
-  const {ids:[id]}=await service.save(url,null);
-  library.setCaptureMetadata(id,{kind:'bookmark',pageUrl:url,capturedAt:new Date().toISOString(),
-   linkPreview:{url,type:'webpage',title:'Chili',site:'recipes.example.com',state:'ready',smartVersion:0,extractorVersion:0,updatedAt:Date.now()}});
-  const cached=await service.get(id);
-  assert.equal(cached.type,'webpage');
-  assert.equal(requests,0,'launch and grid mounts must not refetch');
-  const upgraded=await service.get(id,{force:true});
-  assert.equal(upgraded.type,'recipe');
-  assert.equal(upgraded.extractorVersion,10);
-  assert.deepEqual(upgraded.details.ingredients,['Salt','Pepper']);
-  assert.ok(requests>0);
+  for (const version of [undefined, 0, 4, 9]) {
+   const url=`https://recipes.example.com/chili?version=${version}`;
+   const before=requests;
+   const {ids:[id]}=await service.save(url,null);
+   library.setCaptureMetadata(id,{kind:'bookmark',pageUrl:url,capturedAt:new Date().toISOString(),
+    linkPreview:{url,type:'webpage',title:'Chili',site:'recipes.example.com',state:'ready',smartVersion:0,extractorVersion:version,updatedAt:Date.now()}});
+   assert.equal((await service.get(id)).type,'webpage');
+   assert.equal(requests,before,'launch and grid mounts must not refetch');
+   const upgraded=await service.get(id,{force:true});
+   assert.equal(upgraded.type,'recipe');
+   assert.ok(upgraded.extractorVersion>(version ?? 0));
+   assert.deepEqual(upgraded.details.ingredients,['Salt','Pepper']);
+   assert.ok(requests>before);
+   const after=requests;
+   assert.equal((await service.get(id)).type,'recipe');
+   assert.equal(requests,after);
+  }
  }finally{
   await service.close();library.close();fs.rmSync(dir,{recursive:true,force:true});
  }

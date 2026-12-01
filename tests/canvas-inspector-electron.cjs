@@ -31,7 +31,15 @@ async function poll(fn){for(let n=0;n<100;n++){if(await fn())return;await wait(2
  await run("[...$('#canvas-item-menu').querySelectorAll('button')].find(button=>button.textContent==='Edit text')?.click()");
  const opened=await run("!!CanvasWorkspace.editing");
  console.log('CANVAS_LOCKED_EDIT_ACTION',JSON.stringify({offered,opened}));
- await run("CanvasWorkspace.setLocked(false);$('#inspector input[aria-label=\"Canvas x\"]').focus()");
+ const focused=await run(`(()=>{
+  $('#canvas-item-menu')?.hidePopover();
+  if(document.body.classList.contains('hide-inspector'))$('#toggle-inspector').click();
+  CanvasWorkspace.setLocked(false);
+  const input=$('#inspector input[aria-label="Canvas x"]');
+  input.focus();
+  return document.activeElement===input;
+ })()`);
+ assert.ok(focused,'The geometry field must have focus before sending Backspace');
  for(const [keyCode,modifiers] of [['End',[]],['Backspace',[]],['Backspace',[]],['Backspace',[]],['Tab',[]]]){
   for(const type of ['keyDown','keyUp'])win.webContents.sendInputEvent({type,keyCode,modifiers});
   await wait(25);
@@ -47,10 +55,14 @@ async function poll(fn){for(let n=0;n<100;n++){if(await fn())return;await wait(2
    await CanvasWorkspace.addAssets(board,[target]);
    const item=[...CanvasWorkspace.doc.items.values()].find(item=>item.assetId===target);
    const result=[];
-   for(const type of ['', 'image']){
+   for(const type of ['all', 'image']){
      CanvasWorkspace.select([item.id]);
      $('#type').value=type;
+     if(type==='image')$('#search').value='no matching search';
      [...$('#inspector').querySelectorAll('button')].find(button=>button.textContent==='Show in library').click();
+     for(let n=0;n<100&&(selected!==target||!layout?.byId.has(target));n++){
+       await new Promise(resolve=>setTimeout(resolve,25));
+     }
      await new Promise(requestAnimationFrame);
      const p=layout.byId.get(target),gallery=$('#gallery');
      result.push({selected:selected===target,inViewport:!!p&&p.y>=gallery.scrollTop&&p.y<gallery.scrollTop+gallery.clientHeight});

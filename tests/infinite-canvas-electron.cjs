@@ -44,14 +44,40 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
  for(let i=0;i<60&&!await run("!!$('.infinite-item:not(.awaiting-thumbnail) .infinite-thumb')");i++)await wait(50);
  assert(await run("!!$('.infinite-item:not(.awaiting-thumbnail) .infinite-thumb')"),'Decoded artwork did not appear');
  await wait(300);
- const geom=JSON.parse(await run(`(()=>{const pages=[...document.querySelectorAll('.infinite-page')];const rows=[...pages[1].querySelectorAll('.infinite-row')];const x=n=>new DOMMatrix(getComputedStyle(n).transform).m41,dx=x(pages[2])-x(pages[1]);const a=[...pages[1].querySelectorAll('.infinite-item')],b=[...pages[2].querySelectorAll('.infinite-item')];const bad=a.filter((n,i)=>n.dataset.id!==b[i]?.dataset.id||Math.abs((b[i].getBoundingClientRect().left-n.getBoundingClientRect().left)-dx)>1).length;const model=InfiniteCanvas.model();const pitch=rows.length>1?rows[1].offsetTop-rows[0].offsetTop:rows[0].offsetHeight;return JSON.stringify({pages:pages.length,items:a.length,bad,rowPitch:pitch,rowHeight:rows[0].getBoundingClientRect().height,totalRows:model.effectiveRows,period:model.period,pageHeight:model.pageHeight,pageWidth:model.pageWidth,mounted:model.mounted,innerWidth});})()`));
+ const geom=JSON.parse(await run(`(()=>{const pages=[...document.querySelectorAll('.infinite-page')];const rows=[...pages[1].querySelectorAll('.infinite-row')];const x=n=>new DOMMatrix(getComputedStyle(n).transform).m41,dx=x(pages[2])-x(pages[1]);const a=[...pages[1].querySelectorAll('.infinite-item')],b=[...pages[2].querySelectorAll('.infinite-item')];const bad=a.filter((n,i)=>n.dataset.id!==b[i]?.dataset.id||Math.abs((b[i].getBoundingClientRect().left-n.getBoundingClientRect().left)-dx)>1).length;const model=InfiniteCanvas.model();const pitch=rows.length>1?rows[1].offsetTop-rows[0].offsetTop:rows[0].offsetHeight;return JSON.stringify({pages:pages.length,items:a.length,bad,rowPitch:pitch,rowHeight:rows[0].getBoundingClientRect().height,period:model.period,sourceHeight:model.sourceHeight,pageWidth:model.pageWidth,mounted:model.mounted,innerWidth});})()`));
  console.log('GEOM',JSON.stringify(geom));
  assert(geom.pages===3&&geom.bad===0,'The infinite wall is not tiled horizontally');
  assert(Math.abs(geom.rowPitch-172)<0.5,'Row pitch is not 172px');
  assert(Math.abs(geom.rowHeight-172)<0.5,'Row height is not 172px');
- assert(geom.period>0&&geom.totalRows%geom.period===0,'Page rows do not repeat in whole groups');
- assert(Math.abs(geom.pageHeight-geom.totalRows*geom.rowPitch)<1,'Page height does not match its rows');
+ assert(geom.sourceHeight===geom.period*geom.rowPitch,'Wall repeat distance does not match its rows');
  assert(geom.pageWidth>=geom.innerWidth,'The page is narrower than the window');
+
+ const seam=await run(`(async()=>{
+  const stage=$('.infinite-stage');
+  const wheel=(deltaX,deltaY)=>stage.dispatchEvent(new WheelEvent('wheel',{deltaX,deltaY,bubbles:true,cancelable:true}));
+  const frame=()=>new Promise(requestAnimationFrame);
+  const initial=InfiniteCanvas.state;
+  wheel(initial.pageWidth-2-initial.offsetX,initial.sourceHeight-2-initial.offsetY);
+  await frame();
+  const tile=[...stage.querySelectorAll('.infinite-item')].find(node=>{
+   const rect=node.getBoundingClientRect();
+   return rect.left>16&&rect.left<innerWidth-16&&rect.top>16&&rect.top<innerHeight-16;
+  });
+  const before=tile.getBoundingClientRect(),offsetBefore=InfiniteCanvas.state;
+  for(let i=0;i<4;i++)wheel(1,1);
+  await frame();
+  const after=tile.getBoundingClientRect();
+  const mounted=tile.isConnected;
+  await new Promise(resolve=>setTimeout(resolve,120));
+  const settled=InfiniteCanvas.state;
+  wheel(initial.offsetX-settled.offsetX,initial.offsetY-settled.offsetY);
+  await frame();
+  return {mounted,dx:Math.round(after.left-before.left),dy:Math.round(after.top-before.top),
+   scrollX:settled.offsetX-offsetBefore.offsetX,scrollY:settled.offsetY-offsetBefore.offsetY};
+ })()`);
+ assert(seam.mounted&&seam.dx===-4&&seam.dy===-4&&seam.scrollX===4&&seam.scrollY===4,
+  'Crossing both repeat boundaries should keep the same tile and apply only the wheel input: '+JSON.stringify(seam));
+
 
  await run(`(()=>{const s=document.querySelector('.infinite-stage');for(let i=0;i<80;i++)s.dispatchEvent(new WheelEvent('wheel',{deltaY:200,ctrlKey:true,clientX:700,clientY:450,bubbles:true,cancelable:true}));})()`);
  await wait(80);
@@ -62,7 +88,7 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
 
  await run(`(()=>{const s=document.querySelector('.infinite-stage');for(let i=0;i<2;i++)s.dispatchEvent(new WheelEvent('wheel',{deltaY:-70,ctrlKey:true,clientX:700,clientY:450,bubbles:true,cancelable:true}));})()`);
  await wait(80);
- const anchor=JSON.parse(await run(`(()=>{const at=()=>document.elementFromPoint(700,450)?.closest('.infinite-item')?.dataset.id||null;const before=at();for(let i=0;i<3;i++)document.querySelector('.infinite-stage').dispatchEvent(new WheelEvent('wheel',{deltaY:-90,ctrlKey:true,clientX:700,clientY:450,bubbles:true,cancelable:true}));const after=at();return JSON.stringify({before,after,same:before===after,zoom:new DOMMatrix(getComputedStyle(document.querySelector('.infinite-strip')).transform).a});})()`));
+ const anchor=JSON.parse(await run(`(async()=>{const at=()=>document.elementFromPoint(700,450)?.closest('.infinite-item')?.dataset.id||null;const before=at();for(let i=0;i<3;i++)document.querySelector('.infinite-stage').dispatchEvent(new WheelEvent('wheel',{deltaY:-90,ctrlKey:true,clientX:700,clientY:450,bubbles:true,cancelable:true}));await new Promise(requestAnimationFrame);const after=at();return JSON.stringify({before,after,same:before===after,zoom:new DOMMatrix(getComputedStyle(document.querySelector('.infinite-strip')).transform).a});})()`));
  console.log('ANCHOR',JSON.stringify(anchor));
  assert(anchor.same,'Zoom did not keep the content under the pointer');
 
@@ -73,12 +99,10 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
 
  await run(`(()=>{const s=document.querySelector('.infinite-stage');for(let i=0;i<6;i++)s.dispatchEvent(new WheelEvent('wheel',{deltaY:-120,ctrlKey:true,clientX:700,clientY:450,bubbles:true,cancelable:true}));})()`);
  await wait(50);
- const drag=JSON.parse(await run(`(()=>{const node=document.elementFromPoint(700,450)?.closest('.infinite-item');if(!node)return JSON.stringify({error:'no item at center'});const r0=node.getBoundingClientRect();const stage=document.querySelector('.infinite-stage');stage.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,button:0,clientX:700,clientY:450,pointerId:3}));stage.dispatchEvent(new PointerEvent('pointermove',{bubbles:true,button:0,clientX:720,clientY:468,pointerId:3}));const r1=node.getBoundingClientRect();stage.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,button:0,clientX:720,clientY:468,pointerId:3}));return JSON.stringify({dx:Math.round(r1.left-r0.left),dy:Math.round(r1.top-r0.top),zoom:new DOMMatrix(getComputedStyle(document.querySelector('.infinite-strip')).transform).a});})()`));
+ const drag=JSON.parse(await run(`(async()=>{const node=document.elementFromPoint(700,450)?.closest('.infinite-item');if(!node)return JSON.stringify({error:'no item at center'});const r0=node.getBoundingClientRect();const stage=document.querySelector('.infinite-stage');stage.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,button:0,clientX:700,clientY:450,pointerId:3}));stage.dispatchEvent(new PointerEvent('pointermove',{bubbles:true,button:0,clientX:720,clientY:468,pointerId:3}));stage.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,button:0,clientX:720,clientY:468,pointerId:3}));await new Promise(requestAnimationFrame);const r1=node.getBoundingClientRect();return JSON.stringify({dx:Math.round(r1.left-r0.left),dy:Math.round(r1.top-r0.top),zoom:new DOMMatrix(getComputedStyle(document.querySelector('.infinite-strip')).transform).a});})()`));
  console.log('DRAG',JSON.stringify(drag));
  assert(drag.zoom>2,'Drag test did not reach the zoomed-in range');
- const period=geom.period*geom.rowPitch*drag.zoom;
- const verticalError=drag.dy-18;
- assert(Math.abs(drag.dx-20)<2&&Math.abs(verticalError-Math.round(verticalError/period)*period)<2,'Drag is not 1:1 on both axes');
+ assert(Math.abs(drag.dx-20)<2&&Math.abs(drag.dy-18)<2,'Drag is not 1:1 on both axes');
 
  await wait(200);
  const preview=JSON.parse(await run(`(()=>{const item=document.elementFromPoint(innerWidth/2,innerHeight/2)?.closest('.infinite-item');if(!item)return JSON.stringify({error:'no item at center'});const id=item.dataset.id,strip=document.querySelector('.infinite-strip'),before=strip.style.transform;item.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,button:0,clientX:innerWidth/2,clientY:innerHeight/2,pointerId:5}));item.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,button:0,clientX:innerWidth/2,clientY:innerHeight/2,pointerId:5}));const clickOpened=!document.querySelector('#preview').hidden,clickSelected=selected===id;item.dispatchEvent(new MouseEvent('dblclick',{bubbles:true,clientX:innerWidth/2,clientY:innerHeight/2}));const open=!document.querySelector('#preview').hidden,index=document.querySelector('#preview-index').textContent,total=InfiniteCanvas.scope().length;return JSON.stringify({clickOpened,clickSelected,open,index,total,selected,before});})()`));
@@ -113,6 +137,12 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
  const context=JSON.parse(await run(`(()=>{selection.clear();selected=null;const item=[...document.querySelectorAll('.infinite-item')].find(n=>n.getBoundingClientRect().left>0);item.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:400,clientY:400}));return JSON.stringify({selected,selectedCount:selection.ids.size});})()`));
  console.log('CONTEXT',JSON.stringify(context));
  assert(context.selected&&context.selectedCount===1,'Right-click did not select the wall item');
+
+ const itemMenu=global.canvasFileMenu;
+ await run(`$('.infinite-stage').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:500,clientY:400}))`);
+ assert(await run("!$('#canvas-item-menu')"),'Right-clicking the wall opened a context menu');
+ assert(global.canvasFileMenu===itemMenu,'Right-clicking the wall opened the library display menu');
+ console.log('INFINITE_BLANK_CONTEXT_OK');
 
  const keyboard=JSON.parse(await run(`(()=>{const before=selected;document.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',code:'ArrowRight',bubbles:true,cancelable:true}));return JSON.stringify({before,after:selected,changed:before!==selected});})()`));
  console.log('KEYBOARD',JSON.stringify(keyboard));

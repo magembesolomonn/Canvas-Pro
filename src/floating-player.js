@@ -8,13 +8,11 @@
     state = {};
   }
   document.body.classList.toggle('light-mode', state.theme !== 'dark');
+  document.body.classList.toggle('reduce-motion', !!state.reduceMotion);
   window.library.onAppearance(state=>document.body.classList.toggle('light-mode', !state.dark));
   if (!state.id) return;
   video.src = 'asset://file/' + state.id;
-  video.muted = !!state.muted;
-  video.volume = state.volume ?? 1;
   video.loop = !!state.loop;
-  video.playbackRate = state.rate || 1;
   const card = document.querySelector('.floating-card');
   const HOLD = 1200, LEAVE_GRACE = 320;
   let idleTimer = 0, interacting = false;
@@ -40,7 +38,9 @@
   scheduleHide();
   const setIcon = (id, name, size = 18) => {
     const node = document.getElementById(id);
+    if (node.dataset.icon === name) return;
     node.replaceChildren(glyph(name, { size }));
+    node.dataset.icon = name;
   };
   const paint = () => {
     setIcon('play', video.paused ? 'play' : 'pause', 22);
@@ -56,7 +56,7 @@
   setIcon('forward', 'goforward10', 20);
   setIcon('expand', 'expand', 15);
   document.getElementById('close').onclick = () => window.library.floating('close');
-  document.getElementById('expand').onclick = () => window.library.floating('restore', { id: state.id, time: video.currentTime, paused: video.paused, rate: video.playbackRate, muted: video.muted, volume: video.volume, loop: video.loop });
+  document.getElementById('expand').onclick = () => window.library.floating('restore', { id: state.id, time: video.currentTime, paused: video.paused, loop: video.loop });
   document.getElementById('back').onclick = () => { video.currentTime = Math.max(0, video.currentTime - 10); paint(); };
   document.getElementById('forward').onclick = () => { video.currentTime = Math.min(video.duration || 0, video.currentTime + 10); paint(); };
   document.getElementById('play').onclick = () => video.paused ? video.play() : video.pause();

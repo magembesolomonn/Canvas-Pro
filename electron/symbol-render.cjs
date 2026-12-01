@@ -6,8 +6,9 @@ const { promisify } = require('node:util');
 
 const run = promisify(execFile);
 const SYMBOL = /^[a-z0-9]+(?:\.[a-z0-9]+)*$/;
-const KEY = /^[A-Za-z]+$/;
+const KEY = /^[A-Za-z][A-Za-z0-9]*$/;
 const WEIGHTS = new Set(['ultralight', 'thin', 'light', 'regular', 'medium', 'semibold', 'bold', 'heavy', 'black']);
+const MEMORY_LIMIT = 256;
 
 class SymbolRenderer {
   constructor({ root, cacheDir, helper, version = process.getSystemVersion?.() || '' }) {
@@ -23,7 +24,7 @@ class SymbolRenderer {
 
   async render(params) {
     const name = String(params.get('name') || '');
-    const key = String(params.get('key') || 'file').replace(/[^A-Za-z]/g, '');
+    const key = String(params.get('key') || 'file');
     const weight = WEIGHTS.has(params.get('weight')) ? params.get('weight') : 'regular';
     const size = Math.max(8, Math.min(96, Math.round(Number(params.get('size')) || 20)));
     const scale = Math.max(1, Math.min(3, Math.round(Number(params.get('scale')) || 2)));
@@ -32,7 +33,11 @@ class SymbolRenderer {
 
     const id = crypto.createHash('sha256').update(`${this.version}|${name}|${size}|${weight}|${scale}`).digest('hex');
     const cached = this.memory.get(id);
-    if (cached) return { buffer: cached };
+    if (cached) {
+      this.memory.delete(id);
+      this.memory.set(id, cached);
+      return { buffer: cached };
+    }
     if (this.pending.has(id)) return { buffer: await this.pending.get(id) };
 
     const work = this.#load(id, name, size, weight, scale, key).finally(() => this.pending.delete(id));
@@ -44,7 +49,7 @@ class SymbolRenderer {
     const file = path.join(this.cacheDir, id + '.png');
     const disk = await fs.promises.readFile(file).catch(() => null);
     if (disk) {
-      this.memory.set(id, disk);
+      this.#remember(id, disk);
       return disk;
     }
     await fs.promises.mkdir(this.cacheDir, { recursive: true }).catch(() => {});
@@ -52,8 +57,13 @@ class SymbolRenderer {
     if (buffer) await fs.promises.writeFile(file, buffer).catch(() => {});
     else buffer = await this.#fallback(key);
     if (!buffer) throw new Error(`Symbol unavailable: ${name}`);
-    this.memory.set(id, buffer);
+    this.#remember(id, buffer);
     return buffer;
+  }
+
+  #remember(id, buffer) {
+    this.memory.set(id, buffer);
+    if (this.memory.size > MEMORY_LIMIT) this.memory.delete(this.memory.keys().next().value);
   }
 
   async #renderHelper(id, name, size, weight, scale) {

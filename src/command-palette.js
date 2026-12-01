@@ -67,7 +67,6 @@
       { id: 'layout-masonry', label: 'Gallery layout: masonry', icon: 'layout', group: 'Commands', hint: 'Settings Galleries View', keywords: 'balanced columns', run: () => setGalleryLayout('masonry') },
       { id: 'layout-waterfall', label: 'Gallery layout: waterfall', icon: 'layout', group: 'Commands', hint: 'Settings Galleries View', keywords: 'fill columns in order', run: () => setGalleryLayout('waterfall') },
       { id: 'layout-justified', label: 'Gallery layout: justified', icon: 'layout', group: 'Commands', hint: 'Settings Galleries View', keywords: 'fit items into rows', run: () => setGalleryLayout('justified') },
-      { id: 'layout-list', label: 'Gallery layout: list', icon: 'layout', group: 'Commands', hint: 'Settings Galleries View', keywords: 'dense rows table details', run: () => setGalleryLayout('list') },
       { id: 'file-names', label: showFileNamesEnabled() ? 'Hide file names' : 'Show file names', icon: 'heading', group: 'Commands', hint: 'Settings Galleries View', run: () => setShowFileNames(!showFileNamesEnabled()) },
       { id: 'zoom-in', label: 'Make thumbnails larger', icon: 'plusMagnifier', group: 'Commands', hint: 'View Thumbnail size', run: () => setZoom(Number(document.querySelector('#zoom')?.value || 230) + 30) },
       { id: 'zoom-out', label: 'Make thumbnails smaller', icon: 'minusMagnifier', group: 'Commands', hint: 'View Thumbnail size', run: () => setZoom(Number(document.querySelector('#zoom')?.value || 230) - 30) },

@@ -112,7 +112,7 @@
     for(const s of selectors){ const el=target?.closest?.(s); if(el) return el; }
     return target?.closest?.('[role="article"]');
   }
-  function pickMedia(target,point,preferVideo=false){
+  function pickMedia(target,point){
     const path=(typeof target?.composedPath==='function'?target.composedPath():[target]).filter(Boolean);
     const candidates=[...path];
     if(point && Number.isFinite(point.x)){
@@ -223,7 +223,7 @@
       button:disabled{color:rgba(245,245,247,.38);cursor:default}
       button:focus-visible{outline:2px solid #6aa9ff;outline-offset:1px}
       @media (prefers-reduced-motion:reduce){.menu{animation-duration:1ms}button{transition-duration:0ms}}
-    </style><div class="menu" role="menu">${menuButton('Save video to Canvas Pro','video',!!item?.mediaUrl)}${menuButton('Save cover image','cover',!!item?.poster)}${menuButton('Open original page','page')}</div>`;
+    </style><div class="menu" role="menu">${menuButton('Save video to Canvas Pro','video',!!(item?.mediaUrl||isInstagramVideo(item)))}${menuButton('Save cover image','cover',!!item?.poster)}${menuButton('Open original page','page')}</div>`;
     document.documentElement.append(host);
     menuHost=host;
     const menu=root.querySelector('.menu');
@@ -232,7 +232,7 @@
       if(!action)return;
       closeMenu();
       if(action==='video')saveItem(item,item.element||null).catch(()=>{});
-      else if(action==='cover')saveItem({kind:'image',mediaUrl:item.poster,title:document.title,poster:item.poster}).catch(()=>{});
+      else if(action==='cover')saveItem({kind:'image',mediaUrl:item.poster,pageUrl:item.pageUrl,title:item.title||document.title,poster:item.poster}).catch(()=>{});
       else window.open(item.pageUrl||location.href,'_blank','noopener');
     });
     menu.querySelector('button:not(:disabled)')?.focus({preventScroll:true});
@@ -300,16 +300,22 @@
     return true;
   }
 
+  function isInstagramVideo(item){
+    return item?.kind==='video'&&globalThis.CanvasSocialCore?.platformFor(location.href)==='instagram.com';
+  }
+
   async function saveItem(item,target){
     if(!canUseRuntime()){ toast('Reload this page to reconnect', false,'','The extension was reloaded'); return; }
     const extractableReady=item?.kind==='video'&&item?.mediaUrl&&extractableVideoURL(item.mediaUrl);
-    if(!extractableReady && (item?.missing || item?.kind==='video') && await trySocialSave(target)) return;
-    if(item?.missing){ toast('This player streams its video', false,'','Save the cover image or open the original page'); return; }
-    if(!item?.mediaUrl) return;
+    const instagramVideo=isInstagramVideo(item);
+    if(!instagramVideo&&!extractableReady&&(item?.missing||item?.kind==='video')&&await trySocialSave(target))return;
+    if(item?.missing&&!instagramVideo){ toast('This player streams its video', false,'','Save the cover image or open the original page'); return; }
+    if(!item?.mediaUrl&&!item?.dataUrl&&!instagramVideo)return;
+    const {element,...media}=item;
     const thumbnail=await makeThumbnail(item);
     try{
-      const response=await chrome.runtime.sendMessage({type:'quick-save', item:{...item, thumbnail, pageUrl:location.href, pageTitle:document.title}});
-      if(!response?.ok) return;
+      const response=await chrome.runtime.sendMessage({type:'quick-save', item:{...media,thumbnail,pageUrl:media.pageUrl||location.href,pageTitle:document.title}});
+      if(!response?.ok)throw new Error(response?.error||'Canvas Pro is unavailable');
     }catch(e){
       if(contextInvalidated(e)) toast('Reload this page to reconnect', false,'','The extension was reloaded');
       else toast('Could not save', false,thumbnail,String(e?.message||e||''));
@@ -324,21 +330,22 @@
     if(point===lastPoint && now-lastHandled<800) return true;
     lastPoint=point; lastHandled=now;
     if(!canUseRuntime()){ toast('Reload this page to reconnect', false,'','The extension was reloaded'); e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation?.(); return true; }
-    const at={x:e.clientX??0,y:e.clientY??0},social=!!globalThis.CanvasSocialCore?.platformFor?.(location.href);
-    const item=pickMedia(e.target,at,true)||(social?null:recentVideo(e.target));
+    const at={x:e.clientX??0,y:e.clientY??0},platform=globalThis.CanvasSocialCore?.platformFor(location.href);
+    const item=platform==='instagram.com'
+      ? CanvasSocialCore.focusedMedia(e,true)
+      : pickMedia(e.target,at)||(platform?null:recentVideo(e.target));
     if(item){
       e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation?.();
       if(e.type==='contextmenu'&&item.kind==='video'){ showVideoMenu(item.mediaUrl?item:(extractableItem(item.element)||item),e); return true; }
       await saveItem(item, e.target);
       return true;
     }
-    if(social){
+    if(platform==='instagram.com')return false;
+    if(platform){
       e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation?.();
       await trySocialSave(e.target);
       return true;
     }
-    const broad=pickMedia(e.target,at,false);
-    if(broad?.mediaUrl){ e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation?.(); await saveItem(broad,e.target); return true; }
     return false;
   }
   const guard=e=>{ if(!current()) return; quickSaveFromEvent(e).catch(()=>{}); };
@@ -374,8 +381,8 @@
   function show(item){ dragItem=item||dragItem; mount(); host?._wrap?.classList.add('show'); }
   function hide(){ inside=0; dragItem=null; host?._wrap?.classList.remove('show'); host?._target?.classList.remove('hot'); }
   function hasMediaDrag(e){ const t=e?.dataTransfer?.types; if(!t) return false; return [...t].some(x=>/text\/uri-list|text\/plain|text\/html|Files/i.test(x)); }
-  document.addEventListener('dragstart',e=>{ if(!e.isTrusted||!current()) return; const item=pickMedia(e.target,{x:e.clientX,y:e.clientY},false); if(item){ dragItem=item; show(item); } },true);
-  document.addEventListener('dragenter',e=>{ if(!e.isTrusted||!current()) return; if(!hasMediaDrag(e) && !dragItem) return; inside++; if(!dragItem){ const item=pickMedia(e.target,{x:e.clientX,y:e.clientY},false); if(item) dragItem=item; } show(dragItem); },true);
+  document.addEventListener('dragstart',e=>{ if(!e.isTrusted||!current()) return; const item=pickMedia(e.target,{x:e.clientX,y:e.clientY}); if(item){ dragItem=item; show(item); } },true);
+  document.addEventListener('dragenter',e=>{ if(!e.isTrusted||!current()) return; if(!hasMediaDrag(e) && !dragItem) return; inside++; if(!dragItem){ const item=pickMedia(e.target,{x:e.clientX,y:e.clientY}); if(item) dragItem=item; } show(dragItem); },true);
   document.addEventListener('dragleave',e=>{ if(!inside) return; inside=Math.max(0,inside-1); if(inside===0) setTimeout(()=>{ if(inside===0) hide(); },150); },true);
   document.addEventListener('dragend',hide,true);
   document.addEventListener('drop',e=>{ if(e.target!==host && !host?.shadowRoot?.contains(e.target)) hide(); },true);

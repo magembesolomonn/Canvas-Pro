@@ -74,3 +74,30 @@ test('visual saves leave text search intact and missing previews are reported as
   assert.deepEqual(await index.search('unmatched',vector),[id]);
  }finally{await index.close();library.close();fs.rmSync(root,{recursive:true,force:true});}
 });
+
+test('content-based names apply only to generic filenames and retain the original for search',async()=>{
+ const root=fs.mkdtempSync('/private/tmp/canvas-smart-rename-');
+ const library=new Library(path.join(root,'Library'));
+ const index=new SmartIndex({library,thumbnail:async()=>null,nativeImage:{},testMode:true});
+ try{
+  const importFixture=async name=>{
+   const source=path.join(root,name);
+   fs.writeFileSync(source,name);
+   const id=(await library.importFile(source)).imported;
+   index.put(id,{version:1});
+   return id;
+  };
+  const generic=await importFixture('IMG_4081.png');
+  const named=await importFixture('Screen shot of the finished layout.png');
+  assert.equal(index.nextCaptionWork(),null);
+  index.pause(false);
+  assert.equal(index.nextCaptionWork(),generic);
+  index.caption(generic,'a lamp illuminating a hardwood desk beside a window in a bright room');
+  assert.equal(library.asset(generic).name,'A lamp illuminating a hardwood desk beside a window.png');
+  assert.equal(index.info(generic).originalName,'IMG_4081.png');
+  assert.deepEqual(await index.search('4081'),[generic]);
+  assert.equal(index.nextCaptionWork(),undefined);
+  index.caption(named,'a diagram of an apartment');
+  assert.equal(library.asset(named).name,'Screen shot of the finished layout.png');
+ }finally{await index.close();library.close();fs.rmSync(root,{recursive:true,force:true});}
+});

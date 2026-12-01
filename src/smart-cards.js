@@ -207,7 +207,11 @@ const SmartCards=(()=>{
   node.classList.add('smart-recipe-card');
   const d=i.details||{};
   const hero=el('div','recipe-card-hero');
-  const mark=()=>el('span','recipe-card-mark','Recipe');
+  const mark=()=>{
+   const placeholder=el('span','recipe-card-mark');
+   placeholder.append(glyph('book'));
+   return placeholder;
+  };
   if(i.cover){
    const photo=el('img','recipe-card-image');
    photo.alt=i.title||a.name;photo.loading='lazy';photo.decoding='async';
@@ -215,11 +219,11 @@ const SmartCards=(()=>{
    photo.onerror=()=>photo.replaceWith(mark());
    hero.append(photo);
   }else hero.append(mark());
-  hero.append(el('span','recipe-card-kind','Recipe'));
   const body=el('div','recipe-card-body');
   body.append(el('h3','recipe-card-title',i.title||a.name));
-  const meta=[runtime(d.prepTime),d.servings?(/serv/i.test(d.servings)?d.servings:'Serves '+d.servings):'',d.ingredients?.length?d.ingredients.length+' ingredients':''].filter(Boolean).join(' · ');
-  if(meta)body.append(el('p','recipe-card-meta',meta));
+  const ingredientCount=d.ingredients?.length||0;
+  const meta=['Recipe',runtime(d.prepTime),d.servings?(/serv/i.test(d.servings)?d.servings:'Serves '+d.servings):'',ingredientCount?ingredientCount+(ingredientCount===1?' ingredient':' ingredients'):''].filter(Boolean).join(' · ');
+  body.append(el('p','recipe-card-meta',meta));
   if(d.ingredients?.length){
    const list=el('ul','recipe-card-ingredients');
    for(const value of d.ingredients.slice(0,3))list.append(el('li','',value));
@@ -344,7 +348,7 @@ const SmartCards=(()=>{
   if(i.cover)hero.append(image(a,'recipe-hero-image'));
   else{const fallback=el('div','recipe-hero-fallback');fallback.append(glyph('book'));hero.append(fallback);}
   const head=el('header','recipe-head');
-  head.append(el('p','recipe-eyebrow',[i.site,'Recipe'].filter(Boolean).join(' · ')));
+  if(i.site)head.append(el('p','recipe-source',i.site));
   head.append(el('h1','recipe-title',i.title||a.name.replace(/\.(url|webloc)$/i,'')));
   if(i.description)head.append(el('p','recipe-description',i.description));
   const meta=el('div','recipe-meta');
@@ -411,8 +415,6 @@ const SmartCards=(()=>{
   if(t==='webpage'){web();return;}
   if(t==='recipe'){element.append(...renderRecipe(a,i,web));return;}
   const scene=el('div','smart-scene');
-  const tone=a.smart?.palette?.[0]?.hex;
-  if(tone)element.style.background='linear-gradient(140deg,'+tone+'25,transparent)';
   scene.append(el('div','smart-preview-kind',titles[t]||'Saved link'));
   if(t==='video'){
     const imdb=/^https?:\/\/(?:www\.)?imdb\.com\/video\//i.test(a.url);
