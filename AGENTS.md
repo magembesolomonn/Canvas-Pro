@@ -24,10 +24,14 @@ Electron 45 desktop app, vanilla JS/CSS (no React, no build step for the rendere
   Useful ones: `ui-audit-electron.cjs`, `bookmark-workflows-electron.cjs`,
   `preferences-electron.cjs`, `infinite-canvas-electron.cjs`,
   `capture-startup-electron.cjs`.
-- Packaging: `npm run build:mac` refuses to overwrite an existing bundle —
-  move `dist/Canvas Pro.app` aside first. Native helpers are ad-hoc signed
+- After every app change, rebuild `dist/Canvas Pro.app` with
+  `npm run build:mac` before handing off. The build refuses to overwrite an
+  existing bundle, so move it aside first. Native helpers are ad-hoc signed
   inside the bundle, so verify them with `native-manifest.json`, not a raw
   byte comparison.
+- The app and its native helpers target Apple Silicon (`arm64`) and macOS
+  13 or later. Verify the architecture and deployment target when changing
+  Electron or the native build.
 
 ## Code conventions
 - Motion tokens: `--ease-out`, `--duration-instant` (100ms),

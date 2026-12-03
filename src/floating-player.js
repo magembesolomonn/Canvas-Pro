@@ -11,9 +11,13 @@
   document.body.classList.toggle('reduce-motion', !!state.reduceMotion);
   window.library.onAppearance(state=>document.body.classList.toggle('light-mode', !state.dark));
   if (!state.id) return;
+  video.crossOrigin = 'anonymous';
   video.src = 'asset://file/' + state.id;
   video.loop = !!state.loop;
   const card = document.querySelector('.floating-card');
+  trackPlayerContrast(video, [
+    ...card.querySelectorAll('.floating-card button, .floating-seek')
+  ], () => card.matches(':hover, :focus-within, .controls-visible, .paused'));
   const HOLD = 1200, LEAVE_GRACE = 320;
   let idleTimer = 0, interacting = false;
   const reveal = () => {
@@ -43,6 +47,7 @@
     node.dataset.icon = name;
   };
   const paint = () => {
+    card.classList.toggle('paused', video.paused);
     setIcon('play', video.paused ? 'play' : 'pause', 22);
     const play=document.getElementById('play');
     play.setAttribute('aria-label', video.paused ? 'Play' : 'Pause');

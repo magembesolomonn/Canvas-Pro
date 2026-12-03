@@ -107,8 +107,8 @@ const previous=$('#previous').getBoundingClientRect(),counter=$('#preview-index'
     const inspectorFallback=!!document.querySelector('.inspector-audio .file-placeholder .sf-symbol');
     const art=assets.find(a=>a.ext==='m4a');let inspectorArtwork=true;
     if(art){setView('audio');select(art.id);renderInspector();await wait(400);inspectorArtwork=!!document.querySelector('.inspector-audio img');}
-    setView('image');await wait(200);const image=visible.find(a=>a.name==='Landscape study.png');if(!image)throw Error('Landscape fixture is missing');select(image.id);renderInspector();await wait(250);
-    const img=document.querySelector('.inspector-media>img');if(!img)throw Error('Image inspector preview is missing');const rect=img.getBoundingClientRect();
+    setView('image');await wait(200);const image=visible.find(a=>a.name==='Landscape study.png');if(!image)throw Error('Landscape fixture is missing');select(image.id);renderInspector();
+    const img=document.querySelector('.inspector-media>img');if(!img)throw Error('Image inspector preview is missing');await img.decode();await new Promise(requestAnimationFrame);const rect=img.getBoundingClientRect();
     const naturalRatio=Math.abs(rect.width/rect.height-img.naturalWidth/img.naturalHeight)<.02;
     const dimensions=[...document.querySelectorAll('.properties dt')].find(dt=>dt.textContent==='Dimensions')?.nextElementSibling?.textContent||'';
     $('#search').focus();const searchOutline=getComputedStyle($('#search')).outlineStyle;

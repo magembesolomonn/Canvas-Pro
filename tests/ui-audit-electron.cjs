@@ -54,6 +54,14 @@ require('../electron/main.cjs');
    selected:option?.getAttribute('aria-selected'),size:option?.getAttribute('aria-setsize')};
  })()`);
  assert.deepEqual(galleryA11y,{role:'listbox',option:'option',selected:'true',size:'3'});
+ const selectionBorder=await run(`(()=>{
+  const item=mounted.get('${ids['Landscape.png']}').querySelector('.card-surface');
+  const edge=getComputedStyle(item,'::after');
+  const light=document.body.classList.contains('light-mode');
+  return {content:edge.content,color:edge.borderColor,style:edge.borderStyle,outline:edge.outlineStyle,shadow:edge.boxShadow,light};
+ })()`);
+ const {light,...border}=selectionBorder;
+ assert.deepEqual(border,{content:'""',color:light?'rgb(121, 181, 246)':'rgb(154, 203, 255)',style:'solid',outline:'none',shadow:'none'});
  await run("$('#gallery').dispatchEvent(new KeyboardEvent('keydown',{key:'F10',shiftKey:true,bubbles:true,cancelable:true}))");
  await until(()=>global.canvasFileMenu?.getMenuItemById('preview'),'keyboard file actions open');
 
@@ -114,12 +122,14 @@ require('../electron/main.cjs');
    count:swatches.length,
    radii:swatches.map(s=>getComputedStyle(s).borderRadius),
    sizes:swatches.map(s=>getComputedStyle(s).width),
+   rows:[...new Set(swatches.map(s=>s.offsetTop))],
    colours:swatches.map(s=>getComputedStyle(s).backgroundColor),
    section:[...document.querySelectorAll('#inspector h3,#inspector .section-label')].map(n=>n.textContent.trim())
   });
  })()`));
  console.log('NEARBY_COLOURS',JSON.stringify({count:colours.count,radii:[...new Set(colours.radii)],sizes:[...new Set(colours.sizes)],distinct:new Set(colours.colours).size,section:colours.section}));
- assert.ok(colours.count>=4,'The nearby colour strip is too small to be varied');
+ assert.equal(colours.count,6,'The test palette should show six nearby colours');
+ assert.equal(colours.rows.length,1,'Nearby colours should stay on one row');
  assert.ok(colours.radii.every(radius=>radius==='50%'),'Nearby colour swatches are not circular');
  assert.ok(colours.sizes.every(size=>size==='24px'),'Nearby colour swatches are not the standard size');
  assert.equal(new Set(colours.colours).size,colours.count,'Nearby colours repeat, so the set is not varied');

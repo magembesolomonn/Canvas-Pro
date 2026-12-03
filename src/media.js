@@ -37,7 +37,7 @@ function waveCanvas(canvas,peaks,progress=0){
 function audioTile(a,surface){const canvas=document.createElement('canvas');canvas.className='tile-wave';canvas.hidden=true;surface.classList.add('audio-tile');surface.append(canvas);const label=document.createElement('span');label.className='wave-status';label.textContent='Reading audio…';surface.append(label);let peaks=[];const observer=new ResizeObserver(()=>waveCanvas(canvas,peaks));observer.observe(surface);getMediaInfo(a).then(info=>{if(!surface.isConnected)return;peaks=info.peaks||[];label.textContent=info.unavailable?'Audio preview unavailable':'';rememberRatio(a,info.artwork?1:3.5);if(info.artwork){surface.classList.add('has-art');canvas.remove();observer.disconnect();const cover=document.createElement('img');cover.alt='Embedded cover art';cover.src='asset://art/'+a.id;surface.prepend(cover);}else{canvas.hidden=false;}waveCanvas(canvas,peaks);const duration=surface.parentElement.querySelector('.duration');if(duration&&info.duration)duration.textContent=timecode(info.duration);}).catch(()=>{});return ()=>observer.disconnect();}
 function createPlayer(a,{compact=false,muted=false,scrubHover=true}={}){
   const root=document.createElement('div');root.className='media-player '+(compact?'compact-player':'full-player')+' '+kind(a)+'-player';
-  const media=document.createElement(kind(a));media.preload='metadata';media.src='asset://file/'+a.id;media.muted=muted;media.loop=compact;media.playsInline=true;media.controls=false;
+  const media=document.createElement(kind(a));media.preload='metadata';if(kind(a)==='video')media.crossOrigin='anonymous';media.src='asset://file/'+a.id;media.muted=muted;media.loop=compact;media.playsInline=true;media.controls=false;
   const stage=document.createElement('div');stage.className='media-stage';root.append(stage);
   const canvas=document.createElement('canvas');canvas.className='player-wave';canvas.tabIndex=0;canvas.setAttribute('role','slider');canvas.setAttribute('aria-label','Scrub audio');canvas.setAttribute('aria-valuemin','0');canvas.setAttribute('aria-valuemax','100');
   let disposed=false,peaks=[],info={},dragging=false,pendingSeek=null,activeSeek=null,seekFrame=0;
@@ -80,7 +80,15 @@ function createPlayer(a,{compact=false,muted=false,scrubHover=true}={}){
     const loop=button('loop','Loop video',()=>{media.loop=!media.loop;loop.setAttribute('aria-pressed',String(media.loop));localStorage.setItem('video-loop',String(media.loop));},'player-loop');
     loop.setAttribute('aria-pressed',String(media.loop));controls.append(loop);
     if(!compact){
-      controls.append(button('expand','Full screen',()=>stage.requestFullscreen()));
+      const fullscreen=button('expand','Full screen',()=>safe(()=>document.fullscreenElement===root
+        ? document.exitFullscreen()
+        : root.requestFullscreen()));
+      root.addEventListener('fullscreenchange',()=>{
+        const label=document.fullscreenElement===root?'Exit full screen':'Full screen';
+        fullscreen.title=label;
+        fullscreen.setAttribute('aria-label',label);
+      });
+      controls.append(fullscreen);
       const floating=button('file','Floating player',()=>{
         const state={id:a.id,time:media.currentTime,paused:media.paused,loop:media.loop,reduceMotion:Motion.reduced(),aspectRatio:(media.videoWidth&&media.videoHeight)?media.videoWidth/media.videoHeight:(a.aspectRatio||16/9)};
         media.pause();
@@ -99,15 +107,17 @@ function createPlayer(a,{compact=false,muted=false,scrubHover=true}={}){
       controls.append(floating);
     }
   }
+  const stopContrast=kind(a)==='video'?trackPlayerContrast(media,[...controls.querySelectorAll('.player-button'),seek]):null;
   const error=node('div','player-notice');root.append(error);
   async function play(){try{await media.play();if(!media.error)error.textContent='';}catch(e){if(!disposed&&e.name!=='AbortError'&&!media.error)error.textContent='Press Play to start playback.';}}
-  function draw(){waveCanvas(canvas,peaks,media.duration?media.currentTime/media.duration:0);}
+  function draw(){if(!canvas.isConnected)return;waveCanvas(canvas,peaks,media.duration?media.currentTime/media.duration:0);}
   function durationValue(){return Number.isFinite(media.duration)&&media.duration>0?media.duration:(info.duration||0);}
   function sync(){
     const total=durationValue(),position=pendingSeek??activeSeek??media.currentTime;
     if(!dragging)seek.value=total?Math.round(position/total*1000):0;
     const pct=(Number(seek.value)/10)+'%';
     seek.style.setProperty('--position',pct);seekWrap.style.setProperty('--position',pct);
+    seek.setAttribute('aria-valuetext',total?timecode(position)+' of '+timecode(total):timecode(position));
     canvas.setAttribute('aria-valuenow',String(Math.round(Number(seek.value)/10)));
     draw();
   }
@@ -121,6 +131,6 @@ function createPlayer(a,{compact=false,muted=false,scrubHover=true}={}){
   canvas.onkeydown=e=>{if(['ArrowLeft','ArrowRight','Home','End'].includes(e.key)){e.preventDefault();e.stopPropagation();if(Number.isFinite(media.duration)){media.currentTime=e.key==='Home'?0:e.key==='End'?media.duration:Math.min(media.duration,Math.max(0,media.currentTime+(e.key==='ArrowRight'?5:-5)));sync();}}};
   seek.addEventListener('keydown',e=>{if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'].includes(e.key))e.stopPropagation();});
   getMediaInfo(a,!compact).then(data=>{if(disposed)return;info=data;peaks=data.peaks||[];if(data.artwork){root.classList.add('has-art');canvas.remove();const art=stage.querySelector('.cover-art');if(art){const img=document.createElement('img');img.src='asset://art/'+a.id;img.alt='Embedded cover art';art.replaceChildren(img);art.classList.add('has-cover');}}else if(kind(a)==='audio'){stage.classList.add('no-cover');stage.append(canvas);}if(data.unavailable&&kind(a)==='audio')stage.querySelector('.audio-caption')?.append(' · waveform unavailable');sync();}).catch(()=>{});
-  const observer=new ResizeObserver(()=>{draw();fitVideo();});observer.observe(stage);if(!compact&&kind(a)==='video')requestAnimationFrame(()=>{if(root.parentElement)observer.observe(root.parentElement);fitVideo();});queueMicrotask(play);
-  return {element:root,media,dispose(){disposed=true;if(seekFrame)cancelAnimationFrame(seekFrame);pendingSeek=null;observer.disconnect();media.pause?.();media.removeAttribute?.('src');media.load?.();root.remove();}};
+  const observer=new ResizeObserver(()=>{draw();fitVideo();});observer.observe(stage);if(!compact&&kind(a)==='video')requestAnimationFrame(()=>{if(disposed)return;if(root.parentElement)observer.observe(root.parentElement);fitVideo();});queueMicrotask(()=>{if(!disposed)play();});
+  return {element:root,media,dispose(){disposed=true;stopContrast?.();if(seekFrame)cancelAnimationFrame(seekFrame);pendingSeek=null;observer.disconnect();media.pause?.();media.removeAttribute?.('src');media.load?.();root.remove();}};
 }
