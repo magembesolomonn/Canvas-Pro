@@ -72,7 +72,15 @@ assert.equal(glass.window,'rgb(10, 10, 10)');
  const lightPalette=await js(`(()=>{const read=selector=>{const node=$(selector);return node?getComputedStyle(node).backgroundColor:'missing:'+selector};return {sidebar:read('.sidebar'),inspector:read('#inspector'),main:read('main'),menu:read('#view-menu'),card:read('.card-surface'),body:read('body')};})()`);console.log('LIGHT_PALETTE',JSON.stringify(lightPalette));
 
 assert.equal(lightPalette.sidebar,'rgb(247, 247, 247)');assert.equal(lightPalette.inspector,'rgb(247, 247, 247)');assert.equal(lightPalette.main,'rgba(0, 0, 0, 0)');assert.equal(lightPalette.menu,'rgb(255, 255, 255)');assert.equal(lightPalette.card,'rgb(255, 255, 255)');assert.equal(lightPalette.body,'rgb(255, 255, 255)');
- await js(`(()=>{$('#view-menu').hidePopover();SettingsUI.open('about');SettingsUI.pendingUpdateVersion='1.1.4';SettingsUI.updateProgress({phase:'download',percent:42,received:1,total:2});})()`);await wait(200);fs.writeFileSync('/private/tmp/canvas-settings-update-light.png',(await win.webContents.capturePage()).toPNG());await js(`(()=>{$('#settings-dialog').close();$('#settings-update-progress').hidden=true;$('#settings-update-status').textContent='';SettingsUI.pendingUpdateVersion='';})()`);
+ await js(`(()=>{$('#view-menu').hidePopover();SettingsUI.open('about');SettingsUI.pendingUpdateVersion='1.1.4';SettingsUI.updateProgress({phase:'download',percent:42,received:1,total:2});})()`);await wait(200);const alignment=await js(`(()=>{
+  const rect=id=>document.getElementById(id).getBoundingClientRect();
+  const button=rect('settings-check-updates'),status=rect('settings-update-status'),bar=rect('settings-update-progress');
+  const row=$('.settings-update'),inset=parseFloat(getComputedStyle(row).paddingRight);
+  return {aligned:button.left===status.left&&status.left===bar.left,stacked:button.bottom<status.top&&status.bottom<bar.top,
+   inset:Math.abs(row.getBoundingClientRect().right-bar.right-inset)<1};
+ })()`);
+ assert.deepEqual(alignment,{aligned:true,stacked:true,inset:true});
+ fs.writeFileSync('/private/tmp/canvas-settings-update-light.png',(await win.webContents.capturePage()).toPNG());await js(`(()=>{$('#settings-dialog').close();$('#settings-update-progress').hidden=true;$('#settings-update-status').textContent='';SettingsUI.pendingUpdateVersion='';})()`);
  await js(`(async()=>{await api.appearanceSet({theme:'system'});})()`);await wait(100);
  win.webContents.reload();await new Promise(r=>win.webContents.once('did-finish-load',r));await js('refresh()');const persisted=await js(`({layout:galleryLayout,sort:$('#sort').value,mode:layout.mode})`);assert.deepEqual(persisted,{layout:'justified',sort:'old',mode:'justified'});console.log('PERSISTED_VIEW',JSON.stringify(persisted));assert.deepEqual(errors,[]);console.log('PREFERENCES_OK');app.quit();
 })().catch(error=>{console.error(error.stack);app.exit(1);});

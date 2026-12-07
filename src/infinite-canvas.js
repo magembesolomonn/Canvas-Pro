@@ -1,45 +1,71 @@
 const InfiniteCanvas=(()=>{
   const MIN_ZOOM=0.45, MAX_ZOOM=2.6;
-  const ROW_PITCH=172, ROW_GAP=3, OVERSCAN=320;
+  const TARGET_HEIGHT=169, GAP=3, OVERSCAN=320;
   let root=null,strip=null,pages=[],rowModels=[];
   let active=false,pageWidth=1000,sourceHeight=0;
   let offsetX=0,offsetY=0,zoom=1,drag=null;
   let paintFrame=0,baseRow=null,pageCycle=null,firstRow=0,lastRow=-1;
-  let returnView='all',builtFor='',returnState=null,resizeTimer=0;
+  let returnView='all',builtFor='',returnState=null,resizeTimer=0,ratioTimer=0;
   const mountedRows=new Map();
   const nodesById=new Map();
   let selectionSnapshot=new Set(),focusSnapshot=null;
 
   const mod=(value,span)=>((value%span)+span)%span;
   const clampZoom=value=>Math.max(MIN_ZOOM,Math.min(MAX_ZOOM,value));
+  function itemRatio(asset){
+   const ratio=asset.aspectRatio||asset.width/asset.height;
+   return Number.isFinite(ratio)&&ratio>0?ratio:1;
+  }
 
   function buildModels(){
-   const items=assets.filter(a=>!a.trash);
    rowModels=[];
-   let row=[],total=0;
-   const flush=()=>{
+   sourceHeight=0;
+   let row=[],sum=0;
+   const flush=(copies=1)=>{
     if(!row.length)return;
-    const gaps=(row.length-1)*ROW_GAP;
-    const scale=Math.max(0,(pageWidth-gaps))/total;
-    const model=[];
+    const height=(pageWidth/copies-row.length*GAP)/sum;
     let x=0;
-    for(const entry of row){
-     const width=entry.width*scale;
-     model.push({asset:entry.asset,x,width});
-     x+=width+ROW_GAP;
-    }
-    rowModels.push(model);
-    row=[];total=0;
+    const items=row.map(({asset,ratio})=>{
+     const width=ratio*height;
+     const item={asset,x,width};
+     x+=width+GAP;
+     return item;
+    });
+    rowModels.push({items,top:sourceHeight,height,copies});
+    sourceHeight+=height+GAP;
+    row=[];sum=0;
    };
-   for(const asset of items){
-    const width=Math.max(0.4,asset.aspectRatio||1)*ROW_PITCH;
-    row.push({asset,width});
-    total+=width;
-    if(total>=pageWidth)flush();
+   for(const asset of assets){
+    if(asset.trash)continue;
+    if(row.length&&(row.length+1)*GAP>=pageWidth)flush();
+    const ratio=itemRatio(asset);
+    row.push({asset,ratio});
+    sum+=ratio;
+    if(sum*TARGET_HEIGHT+row.length*GAP>=pageWidth)flush();
    }
-   flush();
-   if(!rowModels.length)rowModels.push([]);
-   sourceHeight=Math.max(1,rowModels.length*ROW_PITCH);
+   if(row.length){
+    const copies=Math.max(1,Math.round(pageWidth/(sum*TARGET_HEIGHT+row.length*GAP)));
+    flush(copies);
+   }
+   if(!rowModels.length){
+    rowModels.push({items:[],top:0,height:TARGET_HEIGHT,copies:1});
+    sourceHeight=TARGET_HEIGHT+GAP;
+   }
+  }
+
+  function rowAt(y){
+   const cycle=Math.floor(y/sourceHeight),within=y-cycle*sourceHeight;
+   let low=0,high=rowModels.length;
+   while(low+1<high){
+    const mid=(low+high)>>>1;
+    if(rowModels[mid].top<=within)low=mid;
+    else high=mid;
+   }
+   return cycle*rowModels.length+low;
+  }
+  function rowTop(index,base){
+   const cycle=Math.floor((index-base)/rowModels.length);
+   return (cycle*sourceHeight+rowModels[mod(index,rowModels.length)].top)+'px';
   }
 
   function indexNode(id,node){
@@ -56,24 +82,20 @@ const InfiniteCanvas=(()=>{
   function mountRow(page,model,top){
    const row=el('div','infinite-row');
    row.style.top=top;
-   row.style.height=ROW_PITCH+'px';
+   row.style.height=model.height+'px';
    row.style.width=pageWidth+'px';
-   for(const entry of model){
+   row.style.columnGap=GAP+'px';
+   for(let i=0;i<model.items.length*model.copies;i++){
+    const entry=model.items[i%model.items.length];
     const asset=entry.asset,node=el('div','infinite-item');
     node.dataset.id=asset.id;
-    node.style.width=Math.max(1,entry.width)+'px';
+    node.style.width=entry.width+'px';
     node.tabIndex=-1;
     node.setAttribute('role','option');
     node.setAttribute('aria-label',asset.name);
     node.title=asset.name;
     markSelection(node,asset.id);
     const image=thumb(asset,'infinite-thumb',false,'eager');
-    node.classList.add('awaiting-thumbnail');
-    const showThumbnail=()=>node.classList.remove('awaiting-thumbnail');
-    image.addEventListener('error',showThumbnail,{once:true});
-    image.decode().then(showThumbnail,()=>{
-     if(image.complete&&!image.naturalWidth)showThumbnail();
-    });
     node.append(image);
     showThumbnailDimensions(asset,node);
     if(showFileNamesEnabled())node.append(el('span','infinite-name',asset.name));
@@ -83,7 +105,7 @@ const InfiniteCanvas=(()=>{
    page.append(row);
    return row;
   }
-  function unmountRow(index,rows){
+  function disposeRows(rows){
    for(const row of rows){
     for(const node of row.children){
      const id=node.dataset.id,set=nodesById.get(id);
@@ -92,10 +114,10 @@ const InfiniteCanvas=(()=>{
     }
     row.remove();
    }
-   mountedRows.delete(index);
   }
   function clearRows(){
-   for(const [index,rows] of mountedRows)unmountRow(index,rows);
+   for(const rows of mountedRows.values())disposeRows(rows);
+   mountedRows.clear();
    firstRow=0;lastRow=-1;
   }
 
@@ -104,6 +126,8 @@ const InfiniteCanvas=(()=>{
    clearRows();
    pageWidth=Math.max(innerWidth/MIN_ZOOM+4,900);
    buildModels();
+   clearTimeout(ratioTimer);
+   ratioTimer=0;
    builtFor=itemsSignature();
    strip.replaceChildren();
    pages=Array.from({length:3},()=>{
@@ -118,18 +142,17 @@ const InfiniteCanvas=(()=>{
    focusSnapshot=typeof selected!=='undefined'?selected:null;
   }
   function itemsSignature(){
-   const n=assets.length;
-   let trashed=0;
-   for(const a of assets)if(a.trash)trashed++;
-   return `${n}:${trashed}:${assets[0]?.id||''}:${assets[n-1]?.id||''}:${Math.max(innerWidth/MIN_ZOOM+4,900)}:${showFileNamesEnabled()}:${showDimensionsEnabled()}`;
+   const items=[];
+   for(const asset of assets)if(!asset.trash)items.push(asset.id+':'+itemRatio(asset));
+   return `${innerWidth}:${showFileNamesEnabled()}:${showDimensionsEnabled()}:${items.join(',')}`;
   }
 
   function paint(){
    cancelPaint();
-   const spanX=pageWidth*zoom,rowHeight=ROW_PITCH*zoom;
+   const spanX=pageWidth*zoom,spanY=sourceHeight*zoom;
    const cycleX=Math.floor(offsetX/spanX);
-   const nextBaseRow=Math.floor(offsetY/(sourceHeight*zoom))*rowModels.length;
-   const wrapX=offsetX-cycleX*spanX,wrapY=offsetY-nextBaseRow*rowHeight;
+   const cycleY=Math.floor(offsetY/spanY),nextBaseRow=cycleY*rowModels.length;
+   const wrapX=offsetX-cycleX*spanX,wrapY=offsetY-cycleY*spanY;
    strip.style.transform=`translate3d(${-wrapX}px, ${-wrapY}px, 0) scale(${zoom})`;
 
    if(pageCycle!==cycleX){
@@ -139,25 +162,37 @@ const InfiniteCanvas=(()=>{
     }
     pageCycle=cycleX;
    }
-   const first=nextBaseRow+Math.floor((wrapY-OVERSCAN)/rowHeight);
-   const last=nextBaseRow+Math.ceil((wrapY+innerHeight+OVERSCAN)/rowHeight)-1;
+   const first=nextBaseRow+rowAt((wrapY-OVERSCAN)/zoom);
+   const last=nextBaseRow+rowAt((wrapY+innerHeight+OVERSCAN)/zoom);
    if(first===firstRow&&last===lastRow&&baseRow===nextBaseRow)return;
+   const reusable=new Map();
    for(const [index,rows] of mountedRows){
-    if(index<first||index>last)unmountRow(index,rows);
+    if(index<first||index>last){
+     mountedRows.delete(index);
+     const model=rowModels[mod(index,rowModels.length)];
+     if(!reusable.has(model))reusable.set(model,[]);
+     reusable.get(model).push(rows);
+    }
     else if(baseRow!==nextBaseRow){
-     const top=(index-nextBaseRow)*ROW_PITCH+'px';
+     const top=rowTop(index,nextBaseRow);
      for(const row of rows)row.style.top=top;
     }
    }
    for(let index=first;index<=last;index++){
     if(mountedRows.has(index))continue;
     const model=rowModels[mod(index,rowModels.length)];
-    const top=(index-nextBaseRow)*ROW_PITCH+'px';
-    mountedRows.set(index,pages.map(page=>mountRow(page,model,top)));
+    const top=rowTop(index,nextBaseRow);
+    const rows=reusable.get(model)?.pop();
+    if(rows){
+     for(const row of rows)row.style.top=top;
+     mountedRows.set(index,rows);
+    }else mountedRows.set(index,pages.map(page=>mountRow(page,model,top)));
    }
+   for(const pool of reusable.values())for(const rows of pool)disposeRows(rows);
    baseRow=nextBaseRow;firstRow=first;lastRow=last;
   }
   function requestPaint(){
+   if(ratioTimer)updateRatio();
    if(!paintFrame)paintFrame=requestAnimationFrame(()=>{
     paintFrame=0;
     paint();
@@ -168,6 +203,14 @@ const InfiniteCanvas=(()=>{
    cancelAnimationFrame(paintFrame);
    paintFrame=0;
   }
+  function updateRatio(){
+   if(!active)return;
+   clearTimeout(ratioTimer);
+   ratioTimer=setTimeout(()=>{
+    build();
+    paint();
+   },150);
+  }
 
   function show(activeView){
    active=!!activeView;
@@ -175,7 +218,7 @@ const InfiniteCanvas=(()=>{
    root.hidden=!active;
    document.body.classList.toggle('infinite-mode',active);
    if(typeof SidebarUI!=='undefined')SidebarUI.syncAccessibility();
-   if(!active){clearTimeout(resizeTimer);cancelPaint();drag=null;root.classList.remove('dragging');clearRows();}
+   if(!active){clearTimeout(resizeTimer);clearTimeout(ratioTimer);ratioTimer=0;cancelPaint();drag=null;root.classList.remove('dragging');clearRows();}
    if(active&&builtFor!==itemsSignature())build();
    if(active)paint();
   }
@@ -239,14 +282,14 @@ const InfiniteCanvas=(()=>{
    const currentId=selected;
    let rowIndex=0,column=0;
    for(let r=0;currentId&&r<rowModels.length;r++){
-    const match=rowModels[r].findIndex(entry=>entry.asset.id===currentId);
+    const match=rowModels[r].items.findIndex(entry=>entry.asset.id===currentId);
     if(match<0)continue;
     rowIndex=r;column=match;break;
    }
-   const row=rowModels[rowIndex];
-   if(direction==='ArrowRight')return (row[column+1]||rowModels[mod(rowIndex+1,rowModels.length)][0])?.asset.id||null;
-   if(direction==='ArrowLeft')return (row[column-1]||rowModels[mod(rowIndex-1,rowModels.length)].at(-1))?.asset.id||null;
-   const target=rowModels[mod(rowIndex+(direction==='ArrowDown'?1:-1),rowModels.length)];
+   const row=rowModels[rowIndex].items;
+   if(direction==='ArrowRight')return (row[column+1]||rowModels[mod(rowIndex+1,rowModels.length)].items[0])?.asset.id||null;
+   if(direction==='ArrowLeft')return (row[column-1]||rowModels[mod(rowIndex-1,rowModels.length)].items.at(-1))?.asset.id||null;
+   const target=rowModels[mod(rowIndex+(direction==='ArrowDown'?1:-1),rowModels.length)].items;
    const x=row[column]?.x??0;
    let best=target[0];
    for(const entry of target)if(Math.abs(entry.x-x)<Math.abs(best.x-x))best=entry;
@@ -364,8 +407,8 @@ const InfiniteCanvas=(()=>{
    });
   }
 
-  return {show,toggle,start,exit,scope,rememberPreview,restorePreview,syncSelection,focusSelected,moveSelection,
-   model(){return {pitch:ROW_PITCH,pageWidth,sourceHeight,period:rowModels.length,mounted:mountedRows.size};},
+  return {show,toggle,start,exit,scope,rememberPreview,restorePreview,syncSelection,focusSelected,moveSelection,updateRatio,
+   model(){return {pageWidth,sourceHeight,period:rowModels.length,mounted:mountedRows.size};},
    zoomBy(factor,reset=false){if(!active)return;zoomTo(reset?1:zoom*factor,innerWidth/2,innerHeight/2);requestPaint();},get active(){return active;},get state(){return {offsetX,offsetY,zoom,pageWidth,sourceHeight};}};
  })();
  window.InfiniteCanvas=InfiniteCanvas;

@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { app, Menu } = require('electron');
+const { app, BrowserWindow, Menu } = require('electron');
 const profile = fs.mkdtempSync('/private/tmp/canvas-native-');
 process.env.ASSET_TEST_MODE = '1';
 process.env.AGAGWU_DATA_DIR = profile;
@@ -46,10 +46,14 @@ const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
   await run("document.querySelector('#settings-dialog').close()");
 
   assert.equal(await run("document.body.classList.contains('window-inactive')"), false);
-  win.emit('blur');
-  await pause(80);
+  const foreground = new BrowserWindow({ width: 320, height: 200, show: false });
+  foreground.show();
+  foreground.focus();
+  await pause(250);
   assert.equal(await run("document.body.classList.contains('window-inactive')"), true, 'a blurred window must mark itself inactive');
-  win.emit('focus');
+  assert.equal(await run("getComputedStyle(document.querySelector('.sidebar')).opacity"), '1', 'the inactive sidebar must keep its opaque surface');
+  foreground.destroy();
+  win.focus();
   await pause(80);
   assert.equal(await run("document.body.classList.contains('window-inactive')"), false, 'a focused window must clear it');
 

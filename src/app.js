@@ -17,7 +17,7 @@ function assetRatio(a,width){
  if(galleryLayout==='justified'&&smartRatio<0.75&&SmartCards.isSocialCard(a))return 0.75;
  return smartRatio||a.aspectRatio||(a.width&&a.height?a.width/a.height:0)||(kind(a)==='video'?16/9:kind(a)==='audio'?3.5:kind(a)==='pdf'?.707:kind(a)==='link'?1.6:1);
 }
-function rememberRatio(a,ratio){if(!Number.isFinite(ratio)||ratio<=0||Math.abs((a.aspectRatio||0)-ratio)<.001)return;a.aspectRatio=ratio;layoutDirty=true;scheduleGallery();safe(()=>api.setAspectRatio(a.id,ratio));}
+function rememberRatio(a,ratio){if(!Number.isFinite(ratio)||ratio<=0||Math.abs((a.aspectRatio||0)-ratio)<.001)return;a.aspectRatio=ratio;layoutDirty=true;scheduleGallery();InfiniteCanvas.updateRatio();safe(()=>api.setAspectRatio(a.id,ratio));}
 const CARD_NAME_FOOTER=21, CARD_DETAIL_FOOTER=13;
 function galleryCardFooterHeight(a){
  if(!showFileNamesEnabled()||kind(a)==='link')return 0;

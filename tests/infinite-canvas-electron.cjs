@@ -1,16 +1,18 @@
 process.env.ASSET_TEST_MODE='1';
 process.env.AGAGWU_DATA_DIR='/private/tmp/canvas-infinite-test-'+Date.now();
 const path=require('node:path'),fs=require('node:fs'),crypto=require('node:crypto');
-const {app}=require('electron');
+const {app,nativeImage}=require('electron');
 const {Library}=require('../electron/library.cjs');
 const lib=new Library(path.join(process.env.AGAGWU_DATA_DIR,'Library'));
 const png=fs.readFileSync(path.join(__dirname,'fixtures/Portrait.png'));
+const fixture=nativeImage.createFromBuffer(png);
+const thumbnails=[[90,180],[180,90],[120,120]].map(([width,height])=>fixture.resize({width,height}).toPNG());
 fs.writeFileSync(path.join(process.env.AGAGWU_DATA_DIR,'fixture.png'),png);
 const insert=lib.db.prepare('INSERT INTO assets(id,name,ext,size,hash,stored,created,imported) VALUES(?,?,?,?,?,?,?,?)');
 for(let i=0;i<40;i++){
  const id=crypto.randomUUID();
  insert.run(id,'Image '+i+'.png','png',png.length,'fixture'+i,'../fixture.png','2020-01-01','2020-01-'+String(i+1).padStart(2,'0'));
- fs.writeFileSync(path.join(lib.root,'thumbnails',id+'.thumb-v2.png'),png);
+ fs.writeFileSync(path.join(lib.root,'thumbnails',id+'.thumb-v2.png'),thumbnails[i%thumbnails.length]);
 }
 lib.close();
 require('../electron/main.cjs');
@@ -26,31 +28,52 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
  await win.setSize(1400,900);
  const assert=(ok,message)=>{if(!ok)throw new Error(message);};
 
- await run(`void (window.restoreThumbnailDecoding=(()=>{
-   const decode=HTMLImageElement.prototype.decode;
-   let release;
-   const gate=new Promise(resolve=>{release=resolve;});
-   HTMLImageElement.prototype.decode=function(){
-     return this.classList.contains('infinite-thumb')?gate.then(()=>decode.call(this)):decode.call(this);
-   };
-   return ()=>{HTMLImageElement.prototype.decode=decode;release();};
- })())`);
  console.log('START',await run(`(()=>{window.InfiniteCanvas.start();return JSON.stringify({view,active:InfiniteCanvas.active,hidden:document.querySelector('#infinite-view').hidden,bodyClass:document.body.classList.contains('infinite-mode')});})()`));
- const pending=await run(`[...document.querySelectorAll('.infinite-item.awaiting-thumbnail')].map(node=>({
+ const tiles=await run(`[...document.querySelectorAll('.infinite-item')].map(node=>({
    opacity:getComputedStyle(node).opacity,loading:node.querySelector('img')?.loading
  }))`);
- assert(pending.length&&pending.every(tile=>tile.opacity==='0'&&tile.loading==='eager'),'Unexpected pending tiles: '+JSON.stringify(pending.slice(0,3)));
- await run('window.restoreThumbnailDecoding()');
- for(let i=0;i<60&&!await run("!!$('.infinite-item:not(.awaiting-thumbnail) .infinite-thumb')");i++)await wait(50);
- assert(await run("!!$('.infinite-item:not(.awaiting-thumbnail) .infinite-thumb')"),'Decoded artwork did not appear');
+ assert(tiles.length&&tiles.every(tile=>tile.opacity==='1'&&tile.loading==='eager'),'Newly mounted tiles must be visible immediately');
  await wait(300);
- const geom=JSON.parse(await run(`(()=>{const pages=[...document.querySelectorAll('.infinite-page')];const rows=[...pages[1].querySelectorAll('.infinite-row')];const x=n=>new DOMMatrix(getComputedStyle(n).transform).m41,dx=x(pages[2])-x(pages[1]);const a=[...pages[1].querySelectorAll('.infinite-item')],b=[...pages[2].querySelectorAll('.infinite-item')];const bad=a.filter((n,i)=>n.dataset.id!==b[i]?.dataset.id||Math.abs((b[i].getBoundingClientRect().left-n.getBoundingClientRect().left)-dx)>1).length;const model=InfiniteCanvas.model();const pitch=rows.length>1?rows[1].offsetTop-rows[0].offsetTop:rows[0].offsetHeight;return JSON.stringify({pages:pages.length,items:a.length,bad,rowPitch:pitch,rowHeight:rows[0].getBoundingClientRect().height,period:model.period,sourceHeight:model.sourceHeight,pageWidth:model.pageWidth,mounted:model.mounted,innerWidth});})()`));
- console.log('GEOM',JSON.stringify(geom));
+ const geom=await run(`(()=>{
+  const pages=[...document.querySelectorAll('.infinite-page')];
+  const rows=[...pages[1].children].sort((a,b)=>parseFloat(a.style.top)-parseFloat(b.style.top));
+  const a=[...pages[1].querySelectorAll('.infinite-item')],b=[...pages[2].querySelectorAll('.infinite-item')];
+  const dx=pages[2].getBoundingClientRect().left-pages[1].getBoundingClientRect().left;
+  const bad=a.filter((n,i)=>n.dataset.id!==b[i]?.dataset.id||Math.abs(b[i].getBoundingClientRect().left-n.getBoundingClientRect().left-dx)>1).length;
+  const decoded=a.filter(node=>node.firstElementChild.naturalHeight);
+  const ratios=decoded.map(node=>{
+   const {width,height}=node.getBoundingClientRect(),image=node.firstElementChild;
+   return {actual:width/height,expected:image.naturalWidth/image.naturalHeight};
+  });
+  const bottoms=rows.map(row=>row.getBoundingClientRect().bottom);
+  const verticalGaps=rows.slice(1).map((row,i)=>row.getBoundingClientRect().top-bottoms[i]);
+  const rightGaps=rows.map(row=>row.getBoundingClientRect().right-row.lastElementChild.getBoundingClientRect().right);
+  const heights=new Set(rows.map(row=>row.offsetHeight));
+  return {pages:pages.length,bad,ratios,heights:heights.size,verticalGaps,rightGaps,pageWidth:InfiniteCanvas.model().pageWidth,innerWidth};
+ })()`);
+ console.log('GEOM',JSON.stringify({pages:geom.pages,bad:geom.bad,heights:geom.heights,ratios:[...new Set(geom.ratios.map(ratio=>ratio.expected))]}));
  assert(geom.pages===3&&geom.bad===0,'The infinite wall is not tiled horizontally');
- assert(Math.abs(geom.rowPitch-172)<0.5,'Row pitch is not 172px');
- assert(Math.abs(geom.rowHeight-172)<0.5,'Row height is not 172px');
- assert(geom.sourceHeight===geom.period*geom.rowPitch,'Wall repeat distance does not match its rows');
+ assert(geom.ratios.some(ratio=>ratio.expected<1)&&geom.ratios.some(ratio=>ratio.expected>1),'The wall did not show both portrait and landscape artwork');
+ assert(geom.ratios.every(ratio=>Math.abs(ratio.actual-ratio.expected)<0.01),'A wall item did not preserve its artwork aspect ratio');
+ assert(geom.heights>1,'Justified rows did not vary in height');
+ assert([...geom.verticalGaps,...geom.rightGaps].every(gap=>Math.abs(gap-3)<1),'Justified rows left inconsistent gaps');
  assert(geom.pageWidth>=geom.innerWidth,'The page is narrower than the window');
+
+ const continuous=await run(`(async()=>{
+  const stage=$('.infinite-stage'),{pageWidth,sourceHeight}=InfiniteCanvas.state;
+  const original=[...stage.querySelectorAll('.infinite-item')];
+  for(const [dx,dy] of [[pageWidth*3,0],[0,sourceHeight*4],[-pageWidth*3,0],[0,-sourceHeight*4]]){
+   stage.dispatchEvent(new WheelEvent('wheel',{deltaX:dx,deltaY:dy,bubbles:true,cancelable:true}));
+   await new Promise(requestAnimationFrame);
+   if(original.some(tile=>!tile.isConnected))return false;
+   for(const x of [16,innerWidth/2,innerWidth-16])for(const y of [16,innerHeight/2,innerHeight-16]){
+    const covered=[0,10].some(dx=>[0,10].some(dy=>document.elementsFromPoint(x+dx,y+dy).some(n=>n.classList.contains('infinite-item'))));
+    if(!covered)return false;
+   }
+  }
+  return true;
+ })()`);
+ assert(continuous,'Panning across repeated pages must retain artwork and cover every viewport edge');
 
  const seam=await run(`(async()=>{
   const stage=$('.infinite-stage');
