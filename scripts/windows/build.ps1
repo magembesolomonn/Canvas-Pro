@@ -20,12 +20,13 @@ Remove-Item "$runtime/resources/default_app.asar"
 $appDir = New-Item -ItemType Directory "$runtime/resources/app"
 foreach ($folder in 'electron','src','chrome-extension') { Copy-Item $folder $appDir -Recurse }
 @{ name='canvas-pro'; productName='Canvas Pro'; version=$version; main='electron/main.cjs' } | ConvertTo-Json | Set-Content -Encoding ascii "$appDir/package.json"
+$hostSource = Join-Path $PSScriptRoot 'CanvasHost.cs'
 $csc = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
-& $csc /nologo /target:exe /platform:x64 /reference:System.Windows.Forms.dll /reference:System.Drawing.dll "/out:$runtime/CanvasHost.exe" scripts/windows/CanvasHost.cs
+& $csc /nologo /target:exe /platform:x64 /reference:System.Windows.Forms.dll /reference:System.Drawing.dll "/out:$runtime/CanvasHost.exe" $hostSource
 if ($LASTEXITCODE) { throw 'Native helper build failed.' }
 node scripts/windows/host-manifest.cjs $runtime
 if ($LASTEXITCODE) { throw 'Native messaging manifest failed.' }
 $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6/ISCC.exe'
 if (!(Test-Path $iscc)) { $iscc = (Get-Command ISCC.exe -ErrorAction Stop).Source }
-& $iscc "/DAppVersion=$version" "/DRuntime=$runtime" "/DOutput=$build" scripts/windows/installer.iss
+& $iscc "/DAppVersion=$version" "/DRuntime=$runtime" "/DOutput=$build" (Join-Path $PSScriptRoot installer.iss)
 if ($LASTEXITCODE) { throw 'Installer build failed.' }
