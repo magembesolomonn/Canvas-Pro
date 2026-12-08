@@ -21,6 +21,10 @@ Remove-Item "$runtime/resources/default_app.asar"
 $appDir = New-Item -ItemType Directory "$runtime/resources/app"
 foreach ($folder in 'electron','src','chrome-extension') { Copy-Item $folder $appDir -Recurse }
 @{ name='canvas-pro'; productName='Canvas Pro'; version=$version; main='electron/main.cjs' } | ConvertTo-Json | Set-Content -Encoding ascii "$appDir/package.json"
+$extractorArchive = Join-Path $build 'lessmsi.zip'
+curl.exe --fail --location --retry 3 --output $extractorArchive 'https://github.com/activescott/lessmsi/releases/download/v2.12.10/lessmsi-v2.12.10.zip'
+if ($LASTEXITCODE -or (Get-FileHash $extractorArchive).Hash -ne 'b4848a10ddd66ef34310d1266b69a4cc96b77aba7c35297c490a34ea52b17016') { throw 'MSI extractor verification failed.' }
+Expand-Archive $extractorArchive "$runtime/resources/lessmsi"
 $hostSource = Join-Path $PSScriptRoot 'CanvasHost.cs'
 node scripts/windows/bundle-text-model.cjs (Join-Path $runtime resources)
 if ($LASTEXITCODE) { throw 'Could not bundle the verified offline text model.' }

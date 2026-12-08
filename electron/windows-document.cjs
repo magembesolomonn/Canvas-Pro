@@ -34,9 +34,22 @@ async function prepare(root) {
     await pipeline(Readable.fromWeb(response.body),new Transform({transform(chunk,encoding,done){hash.update(chunk);done(null,chunk);}}),createWriteStream(msi));
     if (hash.digest('hex')!==expected) throw Error('Converter verification failed.');
     const image = path.join(stage,'image');
-    await run(path.join(process.env.SystemRoot,'System32','msiexec.exe'),['/a',msi,'/qn','/norestart','TARGETDIR='+image],{timeout:300000,windowsHide:true});
-    if (!await findProgram(image)) throw Error('Converter extraction failed.');
-    await fs.rename(image,target);
+    const resources=path.resolve(__dirname,'../..');
+    const extractor=path.join(resources,'lessmsi','lessmsi.exe');
+    await run(extractor,['x',msi,image+path.sep],{timeout:300000,windowsHide:true,maxBuffer:16*1024*1024});
+    const queue=[image];
+    let program;
+    while(queue.length&&!program){
+      const directory=queue.shift();
+      if(path.basename(directory).toLowerCase()==='program' && await fs.stat(path.join(directory,'soffice.com')).then(s=>s.isFile(),()=>false)){
+        program=directory;break;
+      }
+      for(const entry of await fs.readdir(directory,{withFileTypes:true})){
+        if(entry.isDirectory())queue.push(path.join(directory,entry.name));
+      }
+    }
+    if(!program)throw Error('Converter extraction failed.');
+    await fs.rename(path.dirname(program),target);
     return await findProgram(target);
   } finally { await fs.rm(stage,{recursive:true,force:true}); }
 }
