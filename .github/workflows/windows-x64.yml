@@ -28,6 +28,8 @@ jobs:
       - name: Verify installed Windows OCR
         shell: pwsh
         run: ./scripts/windows/test-ocr.ps1
+      - name: Verify first-use and cached document conversion
+        run: node scripts/windows/test-document.cjs
       - uses: actions/upload-artifact@v4
         with:
           name: Canvas-Pro-windows-x64

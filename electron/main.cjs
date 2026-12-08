@@ -957,6 +957,7 @@ app.whenReady().then(async () => {
     if(!['doc','rtf','odt'].includes(ext))throw new Error('Unsupported document format.');
     const file=library.file(id);
     if((await fs.promises.stat(file)).size>100*1024*1024)throw new Error('Use Quick Look or open the original for this large document.');
+    if(process.platform==='win32')return require('./windows-document.cjs').convert(file,app.getPath('userData'));
     try{
       const {stdout}=await run('/usr/bin/textutil',['-format',ext,'-convert','docx','-stdout','-strip','-noload','-nostore','--',file],{timeout:20000,maxBuffer:32*1024*1024,encoding:'buffer'});
       return stdout;
