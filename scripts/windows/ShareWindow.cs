@@ -14,6 +14,16 @@ internal static class ShareWindow {
         void ShowShareUIForWindow(IntPtr window);
     }
 
+    private static Task<StorageFile> OpenFile(string path) {
+        var result = new TaskCompletionSource<StorageFile>();
+        var operation = StorageFile.GetFileFromPathAsync(path);
+        operation.Completed = (completed, status) => {
+            try { result.SetResult(completed.GetResults()); }
+            catch (Exception error) { result.SetException(error); }
+        };
+        return result.Task;
+    }
+
     public static int Show(string[] paths) {
         if (paths.Length == 0) throw new ArgumentException("Select files to share.");
         var interop = (IManagerInterop)WindowsRuntimeMarshal.GetActivationFactory(typeof(DataTransferManager));
@@ -33,7 +43,7 @@ internal static class ShareWindow {
                 var deferral = request.GetDeferral();
                 try {
                     var items = new List<IStorageItem>();
-                    foreach (var path in paths) items.Add(await StorageFile.GetFileFromPathAsync(path));
+                    foreach (var path in paths) items.Add(await OpenFile(path));
                     request.Data.Properties.Title = label.Text;
                     request.Data.SetStorageItems(items, true);
                     request.Data.ShareCompleted += (data, result) => { if (!owner.IsDisposed) owner.BeginInvoke(new Action(owner.Close)); };
