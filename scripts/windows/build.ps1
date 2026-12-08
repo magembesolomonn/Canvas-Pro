@@ -34,7 +34,13 @@ $metadata = Get-ChildItem "${env:ProgramFiles(x86)}/Windows Kits/10/UnionMetadat
 if (!$metadata) { throw 'Windows SDK metadata missing' }
 $winRuntime = Get-ChildItem "$env:WINDIR/Microsoft.NET/assembly/GAC_MSIL/System.Runtime.WindowsRuntime/*/System.Runtime.WindowsRuntime.dll" | Select-Object -First 1
 if (!$winRuntime) { throw 'Windows Runtime .NET adapter missing' }
-& $csc "/reference:$($metadata.FullName)" "/reference:$framework/Facades/System.Runtime.dll" "/reference:$($winRuntime.FullName)" "/reference:$framework/PresentationCore.dll" "/reference:$framework/WindowsBase.dll" /nologo /target:exe /platform:x64 /reference:System.Windows.Forms.dll /reference:System.Drawing.dll "/out:$runtime/CanvasHost.exe" $hostSource (Join-Path $PSScriptRoot PreviewWindow.cs) (Join-Path $PSScriptRoot ShareWindow.cs) (Join-Path $PSScriptRoot BookmarkImage.cs)
+$sdkRefs = Join-Path ${env:ProgramFiles(x86)} ("Windows Kits/10/References/" + $metadata.Directory.Name)
+$contracts = foreach ($name in 'Windows.Foundation.UniversalApiContract','Windows.Foundation.FoundationContract') {
+  $contract = Get-ChildItem "$sdkRefs/$name/*/$name.winmd" | Select-Object -First 1
+  if (!$contract) { throw "Windows SDK contract missing: $name" }
+  "/reference:$($contract.FullName)"
+}
+& $csc @contracts "/reference:$framework/System.Xaml.dll" "/reference:$framework/Facades/System.Threading.Tasks.dll" "/reference:$framework/Facades/System.Runtime.InteropServices.WindowsRuntime.dll" "/reference:$framework/Facades/System.Runtime.dll" "/reference:$($winRuntime.FullName)" "/reference:$framework/PresentationCore.dll" "/reference:$framework/WindowsBase.dll" /nologo /target:exe /platform:x64 /reference:System.Windows.Forms.dll /reference:System.Drawing.dll "/out:$runtime/CanvasHost.exe" $hostSource (Join-Path $PSScriptRoot PreviewWindow.cs) (Join-Path $PSScriptRoot ShareWindow.cs) (Join-Path $PSScriptRoot BookmarkImage.cs)
 if ($LASTEXITCODE) { throw 'Native helper build failed.' }
 node scripts/windows/host-manifest.cjs $runtime
 if ($LASTEXITCODE) { throw 'Native messaging manifest failed.' }
