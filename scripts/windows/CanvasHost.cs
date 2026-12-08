@@ -21,6 +21,12 @@ class CanvasHost {
                 Clipboard.SetFileDropList(files);
                 return 0;
             }
+            if (args.Length == 2 && args[0] == "--dimensions") {
+                using (var stream = File.OpenRead(args[1]))
+                using (var image = System.Drawing.Image.FromStream(stream, false, false))
+                    Console.WriteLine(image.Width + "x" + image.Height);
+                return 0;
+            }
             string root = AppDomain.CurrentDomain.BaseDirectory;
             var start = new ProcessStartInfo(Path.Combine(root, "Canvas Pro.exe"),
                 "\"" + Path.Combine(root, "resources", "app", "electron", "native-host.cjs") + "\"");

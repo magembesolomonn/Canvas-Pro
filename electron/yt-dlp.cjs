@@ -1,20 +1,22 @@
 const fs=require('node:fs'),path=require('node:path'),zlib=require('node:zlib'),crypto=require('node:crypto'),{spawn,execFile}=require('node:child_process'),{pipeline}=require('node:stream/promises'),{Readable,Transform}=require('node:stream');
 
 const YTDLP_VERSION='2026.10.26';
-const YTDLP='yt-dlp_macos';
+const windows=process.platform==='win32';
+const YTDLP=windows?'yt-dlp.exe':'yt-dlp_macos';
 const YTDLP_URL=`https://github.com/yt-dlp/yt-dlp/releases/download/${YTDLP_VERSION}/${YTDLP}`;
-const YTDLP_SHA256='0f922c15ccc0b83eefa1c8bc9104e434318c4bf16e408e1ee93b7745a6efe0aa';
-const YTDLP_SIZE=37466304;
+const YTDLP_SHA256=windows?'f5389d3698ecde4ef06f4e6b1ce0294fe9ac1396228c8990b8d3416d6d177a7d':'0f922c15ccc0b83eefa1c8bc9104e434318c4bf16e408e1ee93b7745a6efe0aa';
+const YTDLP_SIZE=windows?23575744:37466304;
 const FFMPEG_VERSION='b6.1.1';
-const FFMPEG_URL=`https://github.com/eugeneware/ffmpeg-static/releases/download/${FFMPEG_VERSION}/ffmpeg-darwin-arm64.gz`;
-const FFMPEG_GZ_SHA256='8923876afa8db5585022d7860ec7e589af192f441c56793971276d450ed3bbfa';
-const FFMPEG_SHA256='a90e3db6a3fd35f6074b013f948b1aa45b31c6375489d39e572bea3f18336584';
-const FFMPEG_SIZE=45568216;
+const FFMPEG_URL=`https://github.com/eugeneware/ffmpeg-static/releases/download/${FFMPEG_VERSION}/ffmpeg-${windows?'win32-x64':'darwin-arm64'}.gz`;
+const FFMPEG_GZ_SHA256=windows?'8883a3dffbd0a16cf4ef95206ea05283f78908dbfb118f73c83f4951dcc06d77':'8923876afa8db5585022d7860ec7e589af192f441c56793971276d450ed3bbfa';
+const FFMPEG_SHA256=windows?'04e1307997530f9cf2fe35cba2ca7e8875ca91da02f89d6c7243df819c94ad00':'a90e3db6a3fd35f6074b013f948b1aa45b31c6375489d39e572bea3f18336584';
+const FFMPEG_SIZE=windows?82797568:45568216;
 
 function canRun(bin,args=['-version']){
   try{require('node:child_process').execFileSync(bin,args,{stdio:'ignore',timeout:3000});return true;}catch{return false;}
 }
 function findSystemFFmpeg(){
+  if(windows)return null;
   const dirs=['', '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin'];
   for(const dir of dirs){
     const bin=dir?path.join(dir,'ffmpeg'):'ffmpeg';
@@ -23,6 +25,7 @@ function findSystemFFmpeg(){
   return null;
 }
 function findJSRuntime(){
+  if(windows)return null;
   const runtimes=[['node',['node']],['deno',['deno']],['bun',['bun']],['quickjs',['qjs','quickjs']]];
   const dirs=['', '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin'];
   for(const [name,bins] of runtimes){
@@ -96,8 +99,8 @@ class YtDlp {
   constructor({root,fetcher}={}){
     this.root=root; this.fetcher=fetcher||globalThis.fetch;
     this.dir=path.join(root||require('node:os').tmpdir(),'tools');
-    this.bin=path.join(this.dir,'yt-dlp');
-    this.ffmpeg=path.join(this.dir,'ffmpeg');
+    this.bin=path.join(this.dir,windows?'yt-dlp.exe':'yt-dlp');
+    this.ffmpeg=path.join(this.dir,windows?'ffmpeg.exe':'ffmpeg');
     this.installing=null; this.installingFFmpeg=null;
     this.jsRuntime=findJSRuntime();
   }

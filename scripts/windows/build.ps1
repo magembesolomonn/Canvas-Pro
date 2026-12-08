@@ -2,7 +2,7 @@ $ErrorActionPreference = 'Stop'
 Set-Location (Join-Path $PSScriptRoot '../..')
 $root = (Get-Location).Path
 $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
-$electron = (Get-Content package-lock.json -Raw | ConvertFrom-Json).packages.'node_modules/electron'.version
+$electron = (Get-Content package-lock.json -Raw | ConvertFrom-Json -AsHashtable).packages.'node_modules/electron'.version
 if ($electron -ne '45.2.1') { throw 'Update the Windows Electron checksum for this version.' }
 $build = Join-Path $root 'dist/windows'
 $runtime = Join-Path $build 'runtime'
@@ -21,7 +21,7 @@ $appDir = New-Item -ItemType Directory "$runtime/resources/app"
 foreach ($folder in 'electron','src','chrome-extension') { Copy-Item $folder $appDir -Recurse }
 @{ name='canvas-pro'; productName='Canvas Pro'; version=$version; main='electron/main.cjs' } | ConvertTo-Json | Set-Content -Encoding ascii "$appDir/package.json"
 $csc = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
-& $csc /nologo /target:exe /platform:x64 /reference:System.Windows.Forms.dll "/out:$runtime/CanvasHost.exe" scripts/windows/CanvasHost.cs
+& $csc /nologo /target:exe /platform:x64 /reference:System.Windows.Forms.dll /reference:System.Drawing.dll "/out:$runtime/CanvasHost.exe" scripts/windows/CanvasHost.cs
 if ($LASTEXITCODE) { throw 'Native helper build failed.' }
 node scripts/windows/host-manifest.cjs $runtime
 if ($LASTEXITCODE) { throw 'Native messaging manifest failed.' }

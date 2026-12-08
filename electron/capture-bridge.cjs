@@ -40,7 +40,18 @@ function captureItem(raw){if(!raw||typeof raw!=='object'||!['image','video','aud
  }if(typeof raw.poster==='string'&&/^https?:\/\//i.test(raw.poster))item.poster=webURL(raw.poster);if(raw.kind==='screenshot'||(raw.kind==='image'&&raw.dataUrl)){if(typeof raw.dataUrl!=='string'||!/^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(raw.dataUrl)||raw.dataUrl.length>28*1024*1024)throw new Error('Screenshot is too large or has an unsupported format');const data=Buffer.from(raw.dataUrl.split(',')[1],'base64');const type=raw.dataUrl.split(';')[0];if(type.endsWith('png')&&!data.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])))throw new Error('Invalid PNG capture');if(type.endsWith('jpeg')&&(data[0]!==255||data[1]!==216))throw new Error('Invalid JPEG capture');if(type.endsWith('gif')&&!['GIF87a','GIF89a'].includes(data.toString('ascii',0,6)))throw new Error('Invalid GIF capture');if(type.endsWith('webp')&&(data.toString('ascii',0,4)!=='RIFF'||data.toString('ascii',8,12)!=='WEBP'))throw new Error('Invalid WebP capture');item.dataUrl=raw.dataUrl;}if(raw.kind==='content'){if(typeof raw.text!=='string'||raw.text.length>2*1024*1024)throw new Error('This page is too large to capture as text');item.text=raw.text;}if(['image','video','audio'].includes(raw.kind)&&!item.mediaUrl&&!item.dataUrl)throw new Error('No downloadable media URL was found. Capture a screenshot or save the page instead.');return item;}
 class CaptureBridge {
  constructor({library,directory,fetcher,onChange,onStatus,onReveal,videoDownloader,allowPrivateCapture=false}){Object.assign(this,{library,directory,fetcher,onChange,onStatus,onReveal,videoDownloader,allowPrivateCapture});this.jobs=new Map();this.queue=[];this.active=false;this.server=null;this.sockets=new Set();this.controllers=new Set();this.closing=false;this.drainWaiters=[];}
- async start(){await fs.promises.mkdir(this.directory,{recursive:true,mode:0o700});this.socketPath=path.join(this.directory,'capture.sock');if(Buffer.byteLength(this.socketPath)>100)throw new Error('Browser bridge path is too long');try{await fs.promises.unlink(this.socketPath);}catch(e){if(e.code!=='ENOENT')throw e;}this.server=net.createServer(socket=>{this.sockets.add(socket);socket.once('close',()=>this.sockets.delete(socket));socket.setTimeout(15000,()=>socket.destroy());let handled=false;socket.on('error',()=>{});socket.on('data',frameReader(request=>{if(handled)return;handled=true;socket.setTimeout(0);Promise.resolve().then(()=>this.handle(request)).then(result=>socket.end(encodeFrame({ok:true,...result})),e=>socket.end(encodeFrame({ok:false,error:e.message})));},e=>socket.end(encodeFrame({ok:false,error:e.message}))));});await new Promise((resolve,reject)=>{this.server.once('error',reject);this.server.listen(this.socketPath,resolve);});await fs.promises.chmod(this.socketPath,0o600);}
+ async start(){await fs.promises.mkdir(this.directory,{recursive:true,mode:0o700});const windows=process.platform==='win32';
+ this.socketPath=windows?String.raw`\\.\pipe\canvas-pro-`+crypto.randomUUID():path.join(this.directory,'capture.sock');
+ if(!windows){
+  if(Buffer.byteLength(this.socketPath)>100)throw new Error('Browser bridge path is too long');
+  try{await fs.promises.unlink(this.socketPath);}catch(e){if(e.code!=='ENOENT')throw e;}
+ }
+ this.server=net.createServer(socket=>{this.sockets.add(socket);socket.once('close',()=>this.sockets.delete(socket));socket.setTimeout(15000,()=>socket.destroy());let handled=false;socket.on('error',()=>{});socket.on('data',frameReader(request=>{if(handled)return;handled=true;socket.setTimeout(0);Promise.resolve().then(()=>this.handle(request)).then(result=>socket.end(encodeFrame({ok:true,...result})),e=>socket.end(encodeFrame({ok:false,error:e.message})));},e=>socket.end(encodeFrame({ok:false,error:e.message}))));});await new Promise((resolve,reject)=>{this.server.once('error',reject);this.server.listen(this.socketPath,resolve);});if(windows){
+  const record=path.join(this.directory,'active-pipe');
+  const temp=record+'.'+process.pid;
+  await fs.promises.writeFile(temp,this.socketPath);
+  await fs.promises.rename(temp,record);
+ }else await fs.promises.chmod(this.socketPath,0o600);}
  handle(request){if(this.closing)throw new Error('Canvas Pro is closing.');if(!request||request.version!==1)throw new Error('Please update the Canvas Pro extension.');if(request.op==='ping')return {name:'Canvas Pro',version:require('../package.json').version,folders:this.library.folders()};if(request.op==='instagram-video'){
   return require('./instagram-video.cjs').resolveInstagramVideo(request.pageUrl,request.poster).then(item=>({item}));
  }if(request.op==='reveal'){
@@ -108,7 +119,7 @@ class CaptureBridge {
   if(this.server){
    const stopped=new Promise(resolve=>this.server.close(resolve));
    for(const socket of this.sockets)socket.destroy();
-   await stopped;this.server=null;try{await fs.promises.unlink(this.socketPath);}catch{}}
+   await stopped;this.server=null;if(process.platform!=='win32')try{await fs.promises.unlink(this.socketPath);}catch{}}
  }
 
 }

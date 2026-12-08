@@ -116,7 +116,11 @@ async function generateCompactThumbnail(file,base,ext){
   const jpeg=jpegThumbnail.test(ext);
   const temp=base+'.thumb-v2.part.'+(jpeg?'jpg':'png');
   try{
-    try{
+    if(process.platform==='win32'){
+      const image=await nativeImage.createThumbnailFromPath(file,{width:galleryEdge,height:galleryEdge});
+      if(image.isEmpty())throw Error('No image thumbnail available.');
+      await fs.promises.writeFile(temp,jpeg?image.toJPEG(82):image.toPNG());
+    }else try{
       await run(path.join(__dirname,'../bin/media-tool'),['--thumbnail',file,temp,String(galleryEdge),'200000000','any'],{timeout:10000,maxBuffer:65536});
     }catch(error){
       if(!/^(jxl|jpegxl)$/.test(ext))throw error;
@@ -170,6 +174,11 @@ async function readDimensions(id,file){
     if(library.deleting.has(id))return null;
     const asset=library.asset(id);
     if(asset.width&&asset.height)return {width:asset.width,height:asset.height};
+    if(process.platform==='win32'){
+      const {stdout}=await run(path.join(path.dirname(process.execPath),'CanvasHost.exe'),['--dimensions',file],{timeout:10000,windowsHide:true});
+      const [width,height]=stdout.trim().split('x').map(Number);
+      if(width&&height){library.setDimensions(id,width,height);return {width,height};}return null;
+    }
     const {stdout}=await run('/usr/bin/sips',['-g','pixelWidth','-g','pixelHeight',file],{timeout:15000,maxBuffer:1024*1024});
     const width=Number((/pixelWidth:\s*(\d+)/i.exec(stdout)||[])[1]);
     const height=Number((/pixelHeight:\s*(\d+)/i.exec(stdout)||[])[1]);
@@ -230,6 +239,12 @@ async function thumbnail(id,full=false,gallery=false,detail=null) {
         const info=await mediaCache.get(id);
         if(info.artwork)return prefix+'.art.jpg';if(info.poster)return prefix+'.poster.jpg';
         if(info.deferred)return null;
+      }
+      if(process.platform==='win32'){
+        const edge=detail||(full?1800:600);
+        const image=await nativeImage.createThumbnailFromPath(file,{width:edge,height:edge});
+        if(image.isEmpty())return null;
+        await fs.promises.writeFile(target,detailExt==='.jpg'?image.toJPEG(90):image.toPNG());return target;
       }
       if(detail||/^(png|jpe?g|jfif|jpe|insp|webp|avif|gif|bmp|heic|heif|tiff?)$/.test(ext)){
         const temp=target+'.part'+detailExt;
@@ -467,7 +482,7 @@ function zoomMenuItem(id,label,accelerator,direction){
 }
 function createWindow() {
   const appearance=appearanceState();
-  win = new BrowserWindow({ ...savedWindowBounds(), minWidth: 760, minHeight: 600, show: testMode, title: 'Canvas Pro', backgroundColor: appearance.dark?'#0a0a0a':'#ffffff', transparent: false, titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 22, y: 22 }, webPreferences: { preload: path.join(__dirname, 'preload.cjs'), autoplayPolicy: 'no-user-gesture-required', contextIsolation: true, nodeIntegration: false, sandbox: true } });
+  win = new BrowserWindow({ ...savedWindowBounds(), minWidth: 760, minHeight: 600, show: testMode, title: 'Canvas Pro', backgroundColor: appearance.dark?'#0a0a0a':'#ffffff', transparent: false, ...(process.platform==='darwin'?{titleBarStyle:'hiddenInset',trafficLightPosition:{x:22,y:22}}:{autoHideMenuBar:true}), webPreferences: { preload: path.join(__dirname, 'preload.cjs'), autoplayPolicy: 'no-user-gesture-required', contextIsolation: true, nodeIntegration: false, sandbox: true } });
   win.webContents.on('before-input-event',(event,input)=>{
     if(input.type==='keyDown'&&input.meta&&input.shift&&!input.control&&!input.alt&&input.code==='KeyF'){
       event.preventDefault();
@@ -533,7 +548,7 @@ function showAboutWindow(){
   }
   const panel=new BrowserWindow({
     title:'About Canvas Pro',width:336,height:356,show:false,resizable:false,
-    maximizable:false,fullscreenable:false,titleBarStyle:'hiddenInset',
+    maximizable:false,fullscreenable:false,titleBarStyle:process.platform==='darwin'?'hiddenInset':'default',autoHideMenuBar:true,
     backgroundColor:appearanceState().dark?'#0a0a0a':'#ffffff',
     webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false}
   });
@@ -557,7 +572,7 @@ app.whenReady().then(async () => {
   else {
     const legacy=path.join(app.getPath('userData'),'Library');
     while(!libraryRoot){try{const saved=locations.read();if(saved.root){libraryRoot=locations.validate(saved.root);savedLibrary=saved;}else if(fs.existsSync(path.join(legacy,'library.sqlite')))libraryRoot=locations.validate(legacy);}catch(error){dialog.showErrorBox('Library unavailable',error.message+' Your library files have not been moved.');}
-      if(!libraryRoot){const answer=await dialog.showMessageBox({type:'question',title:'Welcome to Canvas Pro',message:'Choose your library',detail:'Keep references on this Mac in the default library, or choose a library folder.',buttons:['Use default location','Choose location…','Open existing…','Quit'],cancelId:3});if(answer.response===3){app.quit();return;}try{libraryRoot=answer.response===0?locations.create(legacy):await chooseLibrary(answer.response===1?'new':'open');}catch(error){dialog.showErrorBox('Could not open library',error.message);}}
+      if(!libraryRoot){const answer=await dialog.showMessageBox({type:'question',title:'Welcome to Canvas Pro',message:'Choose your library',detail:'Keep references in the default library, or choose a library folder.',buttons:['Use default location','Choose location…','Open existing…','Quit'],cancelId:3});if(answer.response===3){app.quit();return;}try{libraryRoot=answer.response===0?locations.create(legacy):await chooseLibrary(answer.response===1?'new':'open');}catch(error){dialog.showErrorBox('Could not open library',error.message);}}
     }
   }
   if(!testMode&&(savedLibrary?.root!==libraryRoot||savedLibrary.recent[0]!==libraryRoot))locations.remember(libraryRoot);
@@ -603,7 +618,7 @@ app.whenReady().then(async () => {
   }});
   localModel=new LocalModel({root:testMode&&process.env.ASSET_MODEL_DIR?path.resolve(process.env.ASSET_MODEL_DIR):path.join(app.getPath('userData'),'Local Models'),fetcher:(url,options)=>net.fetch(url,options),onProgress:value=>{if(win&&!win.isDestroyed())win.webContents.send('model-progress',value);}});
   localModel.define('clip',require('./clip-manifest.json')).define('florence-2',require('./florence-manifest.json'));
-  let thermalState=testMode?'unknown':powerMonitor.getCurrentThermalState();
+  let thermalState=testMode?'unknown':((process.platform==='darwin' && powerMonitor.getCurrentThermalState?.())||'unknown');
   const canAccelerateIndex=()=>thermalState==='nominal'&&!powerMonitor.isOnBatteryPower()&&powerMonitor.getSystemIdleTime()>=60;
   smartIndex=new SmartIndex({library,thumbnail:async id=>{const a=library.asset(id);if(['url','webloc'].includes(a.ext)){const file=bookmarks.path(id);return fs.existsSync(file)?file:null;}return thumbnail(id);},nativeImage,delay:()=>canAccelerateIndex()?350:650,testMode,onWork:()=>{if(win&&!win.isDestroyed())win.webContents.send('smart-work',smartIndex?.paused?'manual':smartIndex?.powerPause);},onUpdate:value=>{if(win&&!win.isDestroyed())win.webContents.send('smart-changed',value);}});
   if(!testMode&&workbench.pref('indexPaused'))smartIndex.pause(true);
@@ -624,7 +639,7 @@ app.whenReady().then(async () => {
     powerMonitor.on('on-battery',updateIndexPower);
     powerMonitor.on('on-ac',updateIndexPower);
     powerMonitor.on('thermal-state-change',({state})=>{thermalState=state;updateIndexPower();});
-    powerMonitor.on('resume',()=>{thermalState=powerMonitor.getCurrentThermalState();updateIndexPower();});
+    powerMonitor.on('resume',()=>{thermalState=((process.platform==='darwin' && powerMonitor.getCurrentThermalState?.())||'unknown');updateIndexPower();});
     updateIndexPower();
   }
   healthService=new HealthService(library.root,state=>{if(win&&!win.isDestroyed())win.webContents.send('health-state',state);});
@@ -953,7 +968,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('show-extension',event=>{
     trusted(event);
     const setup=registerBrowserConnection();
-    return shell.openPath(setup?.extension||path.join(app.getPath('appData'),'Canvas Pro/Browser Extension'));
+    return shell.openPath(process.platform==='win32'?path.join(app.getAppPath(),'chrome-extension'):setup?.extension||path.join(app.getPath('appData'),'Canvas Pro/Browser Extension'));
   });
   ipcMain.handle('update', (event, id, changes) => {trusted(event);workbench.change([id],()=>library.update(id, changes));const saved=library.asset(id);return {...saved,tags:JSON.parse(saved.tags),folders:JSON.parse(saved.folders)};});
   ipcMain.handle('folder', (event, name) => {trusted(event);return library.addFolder(name);});
@@ -1029,6 +1044,11 @@ app.whenReady().then(async () => {
       const script = `ObjC.import('AppKit'); const p = $.NSPasteboard.generalPasteboard; const a = p.propertyListForType('NSFilenamesPboardType'); a ? JSON.stringify(ObjC.deepUnwrap(a)) : '[]';`;
       try {const {stdout}=await run('/usr/bin/osascript',['-l','JavaScript','-e',script]);const paths=JSON.parse(stdout.trim()||'[]');if(paths.length)return importPaths(paths,folder);} catch { }
     }
+    if(process.platform==='win32'){
+     const {stdout}=await run(path.join(path.dirname(process.execPath),'CanvasHost.exe'),['--clipboard-read'],{windowsHide:true,maxBuffer:4*1024*1024});
+     const paths=stdout.trim().split(/\s+/).filter(Boolean).map(value=>Buffer.from(value,'base64').toString('utf8'));
+     if(paths.length)return importPaths(paths,folder);
+    }
     const data=await clipboardData(clipboard);
     if(data.image){
       const image=nativeImage.createFromBuffer(data.image.buffer);
@@ -1042,6 +1062,12 @@ app.whenReady().then(async () => {
   ipcMain.handle('copy-files',async(event,ids)=>{
     trusted(event);
     const files=checkedAssets(ids).map(a=>library.file(a.id));
+    if(process.platform==='win32'){
+      const save=run(path.join(path.dirname(process.execPath),'CanvasHost.exe'),['--clipboard-write'],{windowsHide:true,timeout:15000});
+      save.child.stdin.on('error',()=>{});
+      save.child.stdin.end(files.map(file=>Buffer.from(file).toString('base64')).join('\n'));
+      await save;return;
+    }
     const script=`ObjC.import('AppKit');const files=${JSON.stringify(files)};const urls=$.NSMutableArray.array;for(const file of files)urls.addObject($.NSURL.fileURLWithPath(file));const p=$.NSPasteboard.generalPasteboard;p.clearContents;p.writeObjects(urls);`;
     const dir=await fs.promises.mkdtemp(path.join(app.getPath('temp'),'canvas-copy-'));try{const file=path.join(dir,'copy.js');await fs.promises.writeFile(file,script);await run('/usr/bin/osascript',['-l','JavaScript',file]);}finally{await fs.promises.rm(dir,{recursive:true,force:true});}
   });
@@ -1061,6 +1087,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('quick-look', async (event, id) => {
     trusted(event);
     if (process.platform === 'darwin') win.previewFile(library.file(id), library.asset(id).name);
+    else shell.showItemInFolder(library.file(id));
   });
   ipcMain.handle('show-library', event => {trusted(event);return shell.openPath(library.root);});
   const appMenu=process.platform==='darwin'?{
@@ -1094,6 +1121,7 @@ app.whenReady().then(async () => {
     ]},
     { role: 'windowMenu' },
     { label: 'Help', role: 'help', submenu: [
+      ...(process.platform==='win32'?[{label:'About Canvas Pro',click:showAboutWindow},{label:'Settings…',accelerator:'Ctrl+,',click:()=>win?.webContents.send('menu-settings')}]:[]),
       { label: 'Keyboard Shortcuts', accelerator: 'CmdOrCtrl+/', click: () => win?.webContents.send('show-shortcuts') },
       { type: 'separator' },
       { label: 'Check for Updates…', click: () => win?.webContents.send('menu-check-updates') }

@@ -5,6 +5,7 @@ const on = (channel, fn) => {
   return () => ipcRenderer.removeListener(channel, handler);
 };
 contextBridge.exposeInMainWorld('library', {
+  platform:process.platform,
   floating:(op,data)=>ipcRenderer.invoke('floating-player',op,data),
   onFloatingRestore:fn=>on('floating-restore',fn),
   onViewZoom:fn=>on('view-zoom',fn),

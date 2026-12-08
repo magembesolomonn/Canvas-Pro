@@ -51,6 +51,7 @@
     init() {
       const dialog = $('#settings-dialog');
       if (!dialog) return;
+      if(api.platform==='win32')$('#settings-edition').textContent='Windows · x64';
       for (const pane of dialog.querySelectorAll('.settings-pane')) {
         const name = pane.dataset.settingsPane;
         pane.id = 'settings-pane-' + name;
