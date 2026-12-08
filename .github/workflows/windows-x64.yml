@@ -20,6 +20,9 @@ jobs:
       - name: Install and test
         shell: pwsh
         run: ./scripts/windows/test-installed.ps1
+      - name: Verify bookmark covers and site icons
+        shell: pwsh
+        run: ./scripts/windows/test-bookmark-images.ps1
       - name: Verify native Windows preview
         shell: pwsh
         run: ./scripts/windows/test-preview.ps1

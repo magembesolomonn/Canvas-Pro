@@ -29,7 +29,12 @@ $hostSource = Join-Path $PSScriptRoot 'CanvasHost.cs'
 node scripts/windows/bundle-text-model.cjs (Join-Path $runtime resources)
 if ($LASTEXITCODE) { throw 'Could not bundle the verified offline text model.' }
 $csc = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
-& $csc /nologo /target:exe /platform:x64 /reference:System.Windows.Forms.dll /reference:System.Drawing.dll "/out:$runtime/CanvasHost.exe" $hostSource (Join-Path $PSScriptRoot PreviewWindow.cs)
+$framework = Join-Path ${env:ProgramFiles(x86)} 'Reference Assemblies/Microsoft/Framework/.NETFramework/v4.8'
+$metadata = Get-ChildItem "${env:ProgramFiles(x86)}/Windows Kits/10/UnionMetadata/*/Windows.winmd" | Sort-Object FullName -Descending | Select-Object -First 1
+if (!$metadata) { throw 'Windows SDK metadata missing' }
+$winRuntime = Get-ChildItem "$env:WINDIR/Microsoft.NET/assembly/GAC_MSIL/System.Runtime.WindowsRuntime/*/System.Runtime.WindowsRuntime.dll" | Select-Object -First 1
+if (!$winRuntime) { throw 'Windows Runtime .NET adapter missing' }
+& $csc "/reference:$($metadata.FullName)" "/reference:$framework/Facades/System.Runtime.dll" "/reference:$($winRuntime.FullName)" "/reference:$framework/PresentationCore.dll" "/reference:$framework/WindowsBase.dll" /nologo /target:exe /platform:x64 /reference:System.Windows.Forms.dll /reference:System.Drawing.dll "/out:$runtime/CanvasHost.exe" $hostSource (Join-Path $PSScriptRoot PreviewWindow.cs) (Join-Path $PSScriptRoot ShareWindow.cs) (Join-Path $PSScriptRoot BookmarkImage.cs)
 if ($LASTEXITCODE) { throw 'Native helper build failed.' }
 node scripts/windows/host-manifest.cjs $runtime
 if ($LASTEXITCODE) { throw 'Native messaging manifest failed.' }

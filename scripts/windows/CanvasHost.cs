@@ -28,6 +28,15 @@ class CanvasHost {
                 return 0;
             }
             if (args.Length == 3 && args[0] == "--preview") return PreviewWindow.Show(args[1], args[2]);
+            if (args.Length == 1 && args[0] == "--share") {
+                var paths = new System.Collections.Generic.List<string>();
+                string line;
+                while ((line = Console.ReadLine()) != null)
+                    paths.Add(Encoding.UTF8.GetString(Convert.FromBase64String(line)));
+                return ShareWindow.Show(paths.ToArray());
+            }
+            if (args.Length == 5 && args[0] == "--bookmark-image")
+                return BookmarkImage.Save(args[1], args[2], int.Parse(args[3]), args[4]=="portrait");
             string root = AppDomain.CurrentDomain.BaseDirectory;
             var start = new ProcessStartInfo(Path.Combine(root, "Canvas Pro.exe"),
                 "\"" + Path.Combine(root, "resources", "app", "electron", "native-host.cjs") + "\"");

@@ -930,7 +930,13 @@ app.whenReady().then(async () => {
   ipcMain.handle('empty-trash',event=>{trusted(event);const ids=library.db.prepare('SELECT id FROM assets WHERE trash=1').all().map(a=>a.id);return ids.length?deleteFromTrash(ids,true):{deleted:0};});
   ipcMain.handle('rename-collection',(event,oldName,newName)=>{trusted(event);return library.renameCollection(oldName,newName);});
   ipcMain.handle('remove-collection',async(event,name)=>{trusted(event);if(!library.folders().includes(name))throw new Error('Collection not found.');const answer=await dialog.showMessageBox(win,{type:'question',message:'Remove “'+name+'”?',detail:'The collection will be removed. Its files will remain in your library.',buttons:['Cancel','Remove Collection'],defaultId:0,cancelId:0});if(answer.response!==1)return {cancelled:true};library.removeCollection(name);return {removed:true};});
-  ipcMain.handle('share-files',(event,ids)=>{trusted(event);const records=checkedAssets(ids);const sharingItem={filePaths:records.map(a=>library.file(a.id))};const menu=new ShareMenu(sharingItem);menu.popup({browserWindow:win});});
+  ipcMain.handle('share-files',async(event,ids)=>{trusted(event);const records=checkedAssets(ids);const sharingItem={filePaths:records.map(a=>library.file(a.id))};if(process.platform==='win32'){
+      const sharing=run(path.join(path.dirname(process.execPath),'CanvasHost.exe'),['--share'],{windowsHide:true});
+      sharing.child.stdin.on('error',()=>{});
+      sharing.child.stdin.end(sharingItem.filePaths.map(file=>Buffer.from(file).toString('base64')).join('\n'));
+      await sharing;return;
+    }
+    const menu=new ShareMenu(sharingItem);menu.popup({browserWindow:win});});
   ipcMain.handle('open-file',async(event,id)=>{trusted(event);const error=await shell.openPath(library.file(id));if(error)throw new Error(error);});
   ipcMain.handle('copy-source',(event,id)=>{trusted(event);const url=library.asset(id).url;if(!/^https?:\/\//i.test(url))throw new Error('No web source is saved for this file.');return clipboard.writeText(url);});
   ipcMain.handle('file-context-menu',(event,ids,currentCollection,display)=>{
