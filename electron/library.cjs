@@ -188,7 +188,7 @@ class Library {
     if (!sourceStat.isFile()) return { skipped: source };
     const id = crypto.randomUUID();
     const ext = path.extname(source).slice(1).toLowerCase();
-    const stored = path.join('originals', id + (ext ? '.' + ext : ''));
+    const stored = path.posix.join('originals', id + (ext ? '.' + ext : ''));
     const dest = path.join(this.root, stored);
     let retained = false, journal;
     try {

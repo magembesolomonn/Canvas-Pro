@@ -482,7 +482,7 @@ function zoomMenuItem(id,label,accelerator,direction){
 }
 function createWindow() {
   const appearance=appearanceState();
-  win = new BrowserWindow({ ...savedWindowBounds(), minWidth: 760, minHeight: 600, show: testMode, title: 'Canvas Pro', backgroundColor: appearance.dark?'#0a0a0a':'#ffffff', transparent: false, ...(process.platform==='darwin'?{titleBarStyle:'hiddenInset',trafficLightPosition:{x:22,y:22}}:{autoHideMenuBar:true}), webPreferences: { preload: path.join(__dirname, 'preload.cjs'), autoplayPolicy: 'no-user-gesture-required', contextIsolation: true, nodeIntegration: false, sandbox: true } });
+  win = new BrowserWindow({ ...savedWindowBounds(), minWidth: 760, minHeight: 600, show: testMode, title: 'Canvas Pro', backgroundColor: appearance.dark?'#0a0a0a':'#ffffff', transparent: false, ...(process.platform==='darwin'?{titleBarStyle:'hiddenInset',trafficLightPosition:{x:22,y:22}}:{autoHideMenuBar:true,icon:path.join(app.getAppPath(),'src/assets/app-icon.png')}), webPreferences: { preload: path.join(__dirname, 'preload.cjs'), autoplayPolicy: 'no-user-gesture-required', contextIsolation: true, nodeIntegration: false, sandbox: true } });
   win.webContents.on('before-input-event',(event,input)=>{
     if(input.type==='keyDown'&&input.meta&&input.shift&&!input.control&&!input.alt&&input.code==='KeyF'){
       event.preventDefault();
