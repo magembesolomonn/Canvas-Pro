@@ -149,7 +149,10 @@ class SmartIndex{
        if(file&&!this.closed){
          swatches=palette(this.nativeImage.createFromPath(file));
          try{
-           const {stdout}=await execute(path.join(__dirname,'../bin/analysis-tool'),[this.library.file(id),file],{timeout:7000,killSignal:'SIGKILL',maxBuffer:512*1024,signal});
+           const windows=process.platform==='win32';
+           const tool=windows?path.join(process.env.SystemRoot,'System32/WindowsPowerShell/v1.0/powershell.exe'):path.join(__dirname,'../bin/analysis-tool');
+           const args=windows?['-NoProfile','-NonInteractive','-ExecutionPolicy','RemoteSigned','-File',path.join(__dirname,'windows-ocr.ps1'),file]:[this.library.file(id),file];
+           const {stdout}=await execute(tool,args,{timeout:windows?20000:7000,killSignal:'SIGKILL',windowsHide:true,maxBuffer:512*1024,signal});
            const info=JSON.parse(stdout);
            extracted=info.text?.trim()||extracted;
            labels=info.labels||[];
