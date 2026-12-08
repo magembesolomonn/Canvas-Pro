@@ -21,6 +21,8 @@ $appDir = New-Item -ItemType Directory "$runtime/resources/app"
 foreach ($folder in 'electron','src','chrome-extension') { Copy-Item $folder $appDir -Recurse }
 @{ name='canvas-pro'; productName='Canvas Pro'; version=$version; main='electron/main.cjs' } | ConvertTo-Json | Set-Content -Encoding ascii "$appDir/package.json"
 $hostSource = Join-Path $PSScriptRoot 'CanvasHost.cs'
+node scripts/windows/bundle-text-model.cjs (Join-Path $runtime resources)
+if ($LASTEXITCODE) { throw 'Could not bundle the verified offline text model.' }
 $csc = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
 & $csc /nologo /target:exe /platform:x64 /reference:System.Windows.Forms.dll /reference:System.Drawing.dll "/out:$runtime/CanvasHost.exe" $hostSource
 if ($LASTEXITCODE) { throw 'Native helper build failed.' }

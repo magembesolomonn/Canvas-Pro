@@ -5,7 +5,7 @@ const {expand,moodWords,meaninglessName,proposedName,legacyFallbackName,captionN
 function needsCaption(asset,originalName){
  return meaninglessName(asset.name)||(!!originalName&&asset.name===legacyFallbackName(asset));
 }
-const TEXT_MODEL='natural-language-en-v1';
+const TEXT_MODEL=process.platform==='win32'?'clip-text-en-v1':'natural-language-en-v1';
 const TEXT_CHUNKS=12;
 function textChunks(text){
   const value=String(text||'');
@@ -72,8 +72,11 @@ function palette(image){if(!image||image.isEmpty())return [];const {width,height
 class SmartIndex{
  captionCandidates;
  captionScanPending=true;
- constructor({library,thumbnail,nativeImage,onUpdate=()=>{},onWork=()=>{},delay=()=>650,testMode=false}){Object.assign(this,{library,thumbnail,nativeImage,onUpdate,onWork,delay});this.db=library.db;this.closed=false;this.paused=testMode;this.powerPause=null;this.queue=new Set();this.textQueue=new Set();this.stateCache=null;this.db.exec(`CREATE TABLE IF NOT EXISTS asset_analysis(id TEXT PRIMARY KEY REFERENCES assets(id) ON DELETE CASCADE,summary TEXT NOT NULL DEFAULT '{}',text TEXT NOT NULL DEFAULT '',vector BLOB,model TEXT,version INTEGER NOT NULL DEFAULT 0,text_vector BLOB);
-    CREATE TABLE IF NOT EXISTS asset_chunks(id TEXT PRIMARY KEY REFERENCES assets(id) ON DELETE CASCADE,chunk INTEGER NOT NULL,vector BLOB NOT NULL,model TEXT NOT NULL);CREATE VIRTUAL TABLE IF NOT EXISTS smart_fts USING fts5(id UNINDEXED,body,tokenize='unicode61');CREATE TRIGGER IF NOT EXISTS smart_delete AFTER DELETE ON assets BEGIN DELETE FROM smart_fts WHERE id=old.id;END;`);if(!this.db.prepare("SELECT 1 FROM pragma_table_info('asset_analysis') WHERE name='text_vector'").get())this.db.exec('ALTER TABLE asset_analysis ADD COLUMN text_vector BLOB');this.db.prepare("UPDATE asset_analysis SET summary=json_set(summary,'$.visualRetry',MIN(json_extract(summary,'$.visualRetry'),?), '$.visualAttempts',1) WHERE json_extract(summary,'$.visualRetry') IS NOT NULL AND json_extract(summary,'$.visualAttempts') IS NULL").run(Date.now()+visualRetryDelays[0]);library.onAssetChanged=id=>this.changed(id);this.timer=setTimeout(()=>this.pump(),1500);this.timer.unref();}
+ constructor({library,thumbnail,nativeImage,textEncoder=null,onUpdate=()=>{},onWork=()=>{},delay=()=>650,testMode=false}){Object.assign(this,{library,thumbnail,nativeImage,textEncoder,onUpdate,onWork,delay});this.db=library.db;this.closed=false;this.paused=testMode;this.powerPause=null;this.queue=new Set();this.textQueue=new Set();this.stateCache=null;this.db.exec(`CREATE TABLE IF NOT EXISTS asset_analysis(id TEXT PRIMARY KEY REFERENCES assets(id) ON DELETE CASCADE,summary TEXT NOT NULL DEFAULT '{}',text TEXT NOT NULL DEFAULT '',vector BLOB,model TEXT,version INTEGER NOT NULL DEFAULT 0,text_vector BLOB);
+    CREATE TABLE IF NOT EXISTS asset_chunks(id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,chunk INTEGER NOT NULL,vector BLOB NOT NULL,model TEXT NOT NULL,PRIMARY KEY(id,chunk,model));CREATE VIRTUAL TABLE IF NOT EXISTS smart_fts USING fts5(id UNINDEXED,body,tokenize='unicode61');CREATE TRIGGER IF NOT EXISTS smart_delete AFTER DELETE ON assets BEGIN DELETE FROM smart_fts WHERE id=old.id;END;`);if(!this.db.prepare("SELECT 1 FROM pragma_table_info('asset_analysis') WHERE name='text_vector'").get())this.db.exec('ALTER TABLE asset_analysis ADD COLUMN text_vector BLOB');this.db.prepare("UPDATE asset_analysis SET summary=json_set(summary,'$.visualRetry',MIN(json_extract(summary,'$.visualRetry'),?), '$.visualAttempts',1) WHERE json_extract(summary,'$.visualRetry') IS NOT NULL AND json_extract(summary,'$.visualAttempts') IS NULL").run(Date.now()+visualRetryDelays[0]);if(this.db.prepare("SELECT pk FROM pragma_table_info('asset_chunks') WHERE name='chunk'").get().pk===0){
+      this.db.exec('BEGIN; ALTER TABLE asset_chunks RENAME TO asset_chunks_old; CREATE TABLE asset_chunks(id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,chunk INTEGER NOT NULL,vector BLOB NOT NULL,model TEXT NOT NULL,PRIMARY KEY(id,chunk,model)); INSERT INTO asset_chunks SELECT * FROM asset_chunks_old; DROP TABLE asset_chunks_old; COMMIT;');
+    }
+    library.onAssetChanged=id=>this.changed(id);this.timer=setTimeout(()=>this.pump(),1500);this.timer.unref();}
  info(id){const row=this.db.prepare('SELECT summary FROM asset_analysis WHERE id=?').get(id);return row?JSON.parse(row.summary):null;}
  changed(id){
   if(this.closed)return;
@@ -169,7 +172,7 @@ class SmartIndex{
      let textVector=null;
      if(!error&&extracted){
       const chunks=textChunks(extracted);
-      const vectors=await embedTexts(chunks);
+      const vectors=this.textEncoder?(await Promise.all(chunks.map(chunk=>this.textEncoder(chunk)))).filter(Boolean):await embedTexts(chunks);
       if(vectors.length){
        textVector=vectors[0];
        this.putChunks(id,vectors);
@@ -276,7 +279,7 @@ class SmartIndex{
  async understand(query){
    const count=this.db.prepare('SELECT COUNT(*) n FROM asset_chunks WHERE model=?').get(TEXT_MODEL).n;
    if(!count)return null;
-   return await embedText(query);
+   return this.textEncoder?await this.textEncoder(query):await embedText(query);
  }
  caption(id,text){
   const value=String(text||'').trim().slice(0,400);

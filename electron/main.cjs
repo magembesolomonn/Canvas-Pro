@@ -622,7 +622,13 @@ app.whenReady().then(async () => {
   localModel.define('clip',require('./clip-manifest.json')).define('florence-2',require('./florence-manifest.json'));
   let thermalState=testMode?'unknown':((process.platform==='darwin' && powerMonitor.getCurrentThermalState?.())||'unknown');
   const canAccelerateIndex=()=>thermalState==='nominal'&&!powerMonitor.isOnBatteryPower()&&powerMonitor.getSystemIdleTime()>=60;
-  smartIndex=new SmartIndex({library,thumbnail:async id=>{const a=library.asset(id);if(['url','webloc'].includes(a.ext)){const file=bookmarks.path(id);return fs.existsSync(file)?file:null;}return thumbnail(id);},nativeImage,delay:()=>canAccelerateIndex()?350:650,testMode,onWork:()=>{if(win&&!win.isDestroyed())win.webContents.send('smart-work',smartIndex?.paused?'manual':smartIndex?.powerPause);},onUpdate:value=>{if(win&&!win.isDestroyed())win.webContents.send('smart-changed',value);}});
+  const windowsTextModel=process.platform==='win32'?new LocalModel({root:path.join(process.resourcesPath,'text-model')}).define('clip',require('./clip-manifest.json')):null;
+  async function windowsTextVector(value){
+    if(!win||win.isDestroyed())return null;
+    const input=JSON.stringify(String(value).slice(0,4000));
+    return win.webContents.executeJavaScript('SmartSearch.call("text",{text:'+input+'}).then(result=>result.vector)');
+  }
+  smartIndex=new SmartIndex({library,textEncoder:windowsTextModel?windowsTextVector:null,thumbnail:async id=>{const a=library.asset(id);if(['url','webloc'].includes(a.ext)){const file=bookmarks.path(id);return fs.existsSync(file)?file:null;}return thumbnail(id);},nativeImage,delay:()=>canAccelerateIndex()?350:650,testMode,onWork:()=>{if(win&&!win.isDestroyed())win.webContents.send('smart-work',smartIndex?.paused?'manual':smartIndex?.powerPause);},onUpdate:value=>{if(win&&!win.isDestroyed())win.webContents.send('smart-changed',value);}});
   if(!testMode&&workbench.pref('indexPaused'))smartIndex.pause(true);
   if(testMode)global.smartAnalyze=id=>smartIndex.analyze(id);
   let indexIdleTimer,updateIndexPower=()=>{};
@@ -682,7 +688,7 @@ app.whenReady().then(async () => {
   protocol.handle('asset', async request => {
     try {
       const u = new URL(request.url);
-      if(u.hostname==='ai'){const file=localModel.file(decodeURIComponent(u.pathname));return file?await fileResponse(file,request):new Response('',{status:404});}
+      if(u.hostname==='ai'){const relative=decodeURIComponent(u.pathname);const file=localModel.file(relative)||windowsTextModel?.file(relative);return file?await fileResponse(file,request):new Response('',{status:404});}
       const id = u.pathname.slice(1);
       if (!/^[a-f0-9-]{36}$/.test(id)) return new Response('', { status: 400 });
       if(u.hostname==='thumb'&&u.searchParams.has('cached')){

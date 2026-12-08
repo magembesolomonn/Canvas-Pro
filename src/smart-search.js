@@ -173,7 +173,7 @@ const SmartSearch=(()=>{
    detail:'Powers Find similar and tag suggestions by comparing images with CLIP vectors.'},
   {name:'florence-2',title:'Description',size:'266 MB',icon:'text',
    detail:'Names files with generic filenames during background indexing and helps suggest tags.'},
-  {name:'text',title:'Text understanding',size:'built into macOS',icon:'book',builtin:true,
+  {name:'text',title:'Text understanding',size:api.platform==='win32'?'included with Canvas Pro':'built into macOS',icon:'book',builtin:true,
    detail:'Understands a whole sentence in your documents and notes, so you can search in your own words.'}];
  const modelRows=new Map();
  const modelsBox=el('div','settings-models');

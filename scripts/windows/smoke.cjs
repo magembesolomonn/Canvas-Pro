@@ -34,6 +34,15 @@ async function exercise(testMode){
   }
   await until("document.readyState==='complete' && typeof refresh==='function' && !!window.library",'library UI');
   if(testMode){
+   const related=await evaluate(`(async()=>{
+    const vector=async text=>(await SmartSearch.call('text',{text})).vector;
+    const a=await vector('a photograph of a cat');
+    const b=await vector('a picture of a kitten');
+    const c=await vector('shipping containers at a seaport');
+    const similarity=(u,v)=>u.reduce((sum,n,i)=>sum+n*v[i],0);
+    return a.length===512 && similarity(a,b)>similarity(a,c);
+   })()`);
+   assert.ok(related,'Bundled offline text model failed semantic comparison');
    const fixture=path.resolve(__dirname,'../../tests/fixtures/Portrait.png');
    await evaluate('api.importPaths('+JSON.stringify([fixture])+',null).then(()=>refresh())');
   }
