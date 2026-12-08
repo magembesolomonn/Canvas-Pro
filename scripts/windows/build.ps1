@@ -30,13 +30,11 @@ node scripts/windows/bundle-text-model.cjs (Join-Path $runtime resources)
 if ($LASTEXITCODE) { throw 'Could not bundle the verified offline text model.' }
 $csc = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
 $framework = Join-Path ${env:ProgramFiles(x86)} 'Reference Assemblies/Microsoft/Framework/.NETFramework/v4.8'
-$metadata = Get-ChildItem "${env:ProgramFiles(x86)}/Windows Kits/10/UnionMetadata/*/Windows.winmd" | Sort-Object FullName -Descending | Select-Object -First 1
-if (!$metadata) { throw 'Windows SDK metadata missing' }
 $winRuntime = Get-ChildItem "$env:WINDIR/Microsoft.NET/assembly/GAC_MSIL/System.Runtime.WindowsRuntime/*/System.Runtime.WindowsRuntime.dll" | Select-Object -First 1
 if (!$winRuntime) { throw 'Windows Runtime .NET adapter missing' }
-$sdkRefs = Join-Path ${env:ProgramFiles(x86)} ("Windows Kits/10/References/" + $metadata.Directory.Name)
+$sdkRefs = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits/10/References'
 $contracts = foreach ($name in 'Windows.Foundation.UniversalApiContract','Windows.Foundation.FoundationContract') {
-  $contract = Get-ChildItem "$sdkRefs/$name/*/$name.winmd" | Select-Object -First 1
+  $contract = Get-ChildItem "$sdkRefs/*/$name/*/$name.winmd" | Sort-Object FullName -Descending | Select-Object -First 1
   if (!$contract) { throw "Windows SDK contract missing: $name" }
   "/reference:$($contract.FullName)"
 }
