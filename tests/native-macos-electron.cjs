@@ -17,6 +17,24 @@ const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
   for (let i = 0; i < 200 && !(await run("!!document.querySelector('#show-sidebar')")); i++) await pause(20);
 
   const menu = Menu.getApplicationMenu();
+  const aboutItem = menu.items[0].submenu.items.find(item => item.label === 'About Canvas Pro');
+  aboutItem.click();
+  const about = BrowserWindow.getAllWindows().find(window => window.getTitle() === 'About Canvas Pro');
+  assert.ok(about);
+  if (about.webContents.isLoading()) await new Promise(resolve => about.webContents.once('did-finish-load', resolve));
+  const details = await about.webContents.executeJavaScript(`({
+    version:document.querySelector('#version').textContent,
+    credit:document.querySelector('footer').textContent,
+    centered:[...document.querySelector('main').children].every(node=>{
+      const rect=node.getBoundingClientRect();
+      return Math.abs(rect.left+rect.width/2-innerWidth/2)<1;
+    })
+  })`);
+  assert.equal(details.version, 'Version ' + require('../package.json').version);
+  assert.match(details.credit, /Made by Solomon Magembe/);
+  assert.ok(details.centered);
+  about.close();
+  win.focus();
   const settings = menu.items[0].submenu.items.find(item => item.label && item.label.startsWith('Settings'));
   assert.ok(settings, 'the app menu must contain Settings…');
   assert.equal(settings.accelerator, 'CmdOrCtrl+,');

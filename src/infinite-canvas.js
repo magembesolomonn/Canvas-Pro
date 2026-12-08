@@ -85,6 +85,7 @@ const InfiniteCanvas=(()=>{
    row.style.height=model.height+'px';
    row.style.width=pageWidth+'px';
    row.style.columnGap=GAP+'px';
+   const showNames=showFileNamesEnabled();
    for(let i=0;i<model.items.length*model.copies;i++){
     const entry=model.items[i%model.items.length];
     const asset=entry.asset,node=el('div','infinite-item');
@@ -98,7 +99,7 @@ const InfiniteCanvas=(()=>{
     const image=thumb(asset,'infinite-thumb',false,'eager');
     node.append(image);
     showThumbnailDimensions(asset,node);
-    if(showFileNamesEnabled())node.append(el('span','infinite-name',asset.name));
+    if(showNames)node.append(el('span','infinite-name',asset.name));
     row.append(node);
     indexNode(asset.id,node);
    }

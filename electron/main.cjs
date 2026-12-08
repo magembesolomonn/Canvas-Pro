@@ -267,7 +267,7 @@ async function importBuffer(buffer, name, folder, sourceURL='') {
   } finally { await fs.promises.rm(dir,{recursive:true,force:true}); }
 }
 async function downloadMediaToTemp(mediaUrl,pageUrl,title,kind='video'){
-  const extensions={'image/jpeg':'jpg','image/png':'png','image/webp':'webp','image/gif':'gif','image/avif':'avif','video/mp4':'mp4','video/x-m4v':'m4v','video/3gpp':'3gp','video/webm':'webm','video/quicktime':'mov','audio/mpeg':'mp3','audio/mp4':'m4a','audio/wav':'wav'};
+  const extensions={'image/jpeg':'jpg','image/png':'png','image/webp':'webp','image/gif':'gif','image/avif':'avif','video/mp4':'mp4','video/x-m4v':'m4v','video/3gpp':'3gp','video/webm':'webm','video/quicktime':'mov','audio/mpeg':'mp3','audio/mp4':'m4a','audio/wav':'wav','audio/ogg':'ogg','audio/flac':'flac','audio/aac':'aac','audio/x-wav':'wav'};
   const tempDir=await fs.promises.mkdtemp(path.join(app.getPath('temp'),'canvas-social-'));
   try{
     const controller=new AbortController(); const timer=setTimeout(()=>controller.abort(),300000);
@@ -523,16 +523,26 @@ async function openImportWindow() {
   if(target.webContents.isLoading())await new Promise(resolve=>target.webContents.once('did-finish-load',resolve));
   if(!target.isDestroyed())target.webContents.send('menu-import');
 }
-app.whenReady().then(async () => {
-  if(process.platform==='darwin'){
-    app.setAboutPanelOptions({
-      applicationName:'Canvas Pro',
-      applicationVersion:require('../package.json').version,
-      version:String(require('../package.json').version),
-      copyright:'© '+new Date().getFullYear()+' Canvas Pro',
-      credits:'A native library and browser capture companion for your Mac.'
-    });
+let aboutWindow;
+function showAboutWindow(){
+  if(aboutWindow){
+    if(aboutWindow.isMinimized())aboutWindow.restore();
+    aboutWindow.show();
+    aboutWindow.focus();
+    return;
   }
+  const panel=new BrowserWindow({
+    title:'About Canvas Pro',width:336,height:356,show:false,resizable:false,
+    maximizable:false,fullscreenable:false,titleBarStyle:'hiddenInset',
+    backgroundColor:appearanceState().dark?'#0a0a0a':'#ffffff',
+    webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false}
+  });
+  aboutWindow=panel;
+  panel.once('closed',()=>{aboutWindow=null;});
+  panel.once('ready-to-show',()=>panel.show());
+  panel.loadFile(path.join(__dirname,'../src/about.html'),{query:{version:require('../package.json').version}});
+}
+app.whenReady().then(async () => {
   if(process.platform==='darwin'&&!fs.existsSync(path.join(process.resourcesPath,'AssetLibrary.icns'))){
     const dockIcon=path.join(__dirname,'../src/assets/app-icon.png');
     if(fs.existsSync(dockIcon))app.dock.setIcon(dockIcon);
@@ -918,6 +928,19 @@ app.whenReady().then(async () => {
   ipcMain.handle('rename-tag',(event,oldName,newName)=>{trusted(event);const name=String(oldName||'').trim();if(!name)throw new Error('Tag not found.');const ids=tagAssetIds(name);if(!ids.length)throw new Error('Tag not found.');workbench.change(ids,()=>library.renameTag(name,String(newName||'').trim()),'Rename tag');return {renamed:ids.length};});
   ipcMain.handle('delete-tag',async(event,name)=>{trusted(event);const tag=String(name||'').trim();const ids=tagAssetIds(tag);if(!ids.length)throw new Error('Tag not found.');const answer=await dialog.showMessageBox(win,{type:'question',message:'Remove “'+tag+'”?',detail:'The tag will be removed from '+ids.length+' '+(ids.length===1?'file':'files')+'. The files stay in your library.',buttons:['Cancel','Remove Tag'],defaultId:0,cancelId:0});if(answer.response!==1)return {cancelled:true};workbench.change(ids,()=>library.removeTag(tag),'Remove tag');return {removed:ids.length};});
   ipcMain.handle('bulk-update',(event,ids,operation)=>{trusted(event);return workbench.change(ids,()=>library.updateMany(ids,operation),'Edit selection');});
+  ipcMain.handle('read-document',async(event,id)=>{
+    trusted(event);
+    const {ext}=library.asset(id);
+    if(!['doc','rtf','odt'].includes(ext))throw new Error('Unsupported document format.');
+    const file=library.file(id);
+    if((await fs.promises.stat(file)).size>100*1024*1024)throw new Error('Use Quick Look or open the original for this large document.');
+    try{
+      const {stdout}=await run('/usr/bin/textutil',['-format',ext,'-convert','docx','-stdout','-strip','-noload','-nostore','--',file],{timeout:20000,maxBuffer:32*1024*1024,encoding:'buffer'});
+      return stdout;
+    }catch{
+      throw new Error('The document could not be converted. Try Quick Look or open the original.');
+    }
+  });
   ipcMain.handle('read-text',async(event,id)=>{trusted(event);const a=library.asset(id);if(!['md','txt','json','csv','css','js','ts','log','xml'].includes(a.ext)||a.size>2*1024*1024)throw new Error('Text preview is unavailable for this file.');return fs.promises.readFile(library.file(id),'utf8');});
   function registerBrowserConnection(){
     const testHome=testMode?process.env.CANVAS_TEST_BROWSER_HOME:null;
@@ -1043,7 +1066,7 @@ app.whenReady().then(async () => {
   const appMenu=process.platform==='darwin'?{
     label: app.name,
     submenu: [
-      { role: 'about' },
+      { label: 'About Canvas Pro', click: showAboutWindow },
       { type: 'separator' },
       { label: 'Settings…', accelerator: 'CmdOrCtrl+,', click: () => win?.webContents.send('menu-settings') },
       { type: 'separator' },

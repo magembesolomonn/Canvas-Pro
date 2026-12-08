@@ -20,7 +20,7 @@ function assetRatio(a,width){
 function rememberRatio(a,ratio){if(!Number.isFinite(ratio)||ratio<=0||Math.abs((a.aspectRatio||0)-ratio)<.001)return;a.aspectRatio=ratio;layoutDirty=true;scheduleGallery();InfiniteCanvas.updateRatio();safe(()=>api.setAspectRatio(a.id,ratio));}
 const CARD_NAME_FOOTER=21, CARD_DETAIL_FOOTER=13;
 function galleryCardFooterHeight(a){
- if(!showFileNamesEnabled()||kind(a)==='link')return 0;
+ if(kind(a)==='link')return 0;
  return CARD_NAME_FOOTER+(a.tags.length?CARD_DETAIL_FOOTER:0);
 }
 const imageExt=['png','jpg','jpeg','gif','webp','avif','bmp','svg','ico','heic','heif','tiff','tif','eps','jpegxl','jxl','jfif','jpe','insp','psd','psb'];
@@ -320,7 +320,7 @@ function renderNav(){
  CanvasWorkspace.renderNav();
 }
 async function setFavorites(ids,favorite){await api.bulkUpdate(ids,{type:'favorite',favorite});if(pagedCatalog)return refreshCurrent();for(const id of ids){const a=assetById.get(id);if(a)a.favorite=favorite?1:0;}navStats=null;renderNav();render();}
-function favoriteButton(a){const b=action('',()=>setFavorites([a.id],!a.favorite),'favorite-toggle'+(a.favorite?' is-favorite':''));b.tabIndex=-1;b.append(glyph(a.favorite?'starFill':'star'));b.setAttribute('aria-label',a.favorite?'Remove from Favourites':'Add to Favourites');b.setAttribute('aria-pressed',String(!!a.favorite));b.title=b.getAttribute('aria-label');b.onclick=event=>{event.stopPropagation();safe(()=>setFavorites([a.id],!a.favorite));};b.ondblclick=event=>event.stopPropagation();return b;}
+function favoriteButton(a){const b=el('button','favorite-toggle'+(a.favorite?' is-favorite':''));b.tabIndex=-1;b.append(glyph(a.favorite?'starFill':'star'));b.setAttribute('aria-label',a.favorite?'Remove from Favourites':'Add to Favourites');b.setAttribute('aria-pressed',String(!!a.favorite));b.title=b.getAttribute('aria-label');b.onclick=event=>{event.stopPropagation();safe(()=>setFavorites([a.id],!a.favorite));};b.ondblclick=event=>event.stopPropagation();return b;}
 function placeholder(a){const d=el('div','file-placeholder');d.append(glyph(kind(a)==='link'?'link':kind(a)==='audio'?'audio':kind(a)==='video'?'video':'file'),el('span','',(a.ext||'FILE').toUpperCase()));return d;}
 function thumb(a,cls='',gallery=false,loading='lazy'){const img=el('img',cls);img.loading=loading;img.decoding='async';img.alt=a.name;img.src='asset://thumb/'+a.id+'?v=2'+(gallery?'&gallery':'');img.onload=()=>{if(img.naturalWidth&&img.naturalHeight)rememberRatio(a,img.naturalWidth/img.naturalHeight);};img.onerror=()=>{img.replaceWith(placeholder(a));};return img;}
 const thumbnailDimensions=new WeakMap();
@@ -375,7 +375,7 @@ function renderWindow(anchorOverride=null){if(view==='canvas'||view==='infinite'
  const restored=pendingGalleryPosition&&pendingGalleryPosition.key===viewIdentity()?pendingGalleryPosition:null;
  if(layoutDirty||!layout||layout.items!==visible||Math.abs(layout.width-gallery.clientWidth)>1||layout.target!==size||layout.mode!==galleryLayout){
   const anchor=anchorOverride||(layout?.items===visible?AssetLayout.anchorAt(layout,gallery.scrollTop,gallery.clientHeight):null);
-  const footerHeight=galleryCardFooterHeight;
+  const footerHeight=showFileNamesEnabled()?galleryCardFooterHeight:()=>0;
   layout=AssetLayout.createLayout(galleryLayout,visible,gallery.clientWidth,size,assetRatio,footerHeight);layoutDirty=false;layer.style.height=layout.height+'px';
   const position=anchor&&layout.byId.get(anchor.id);if(position&&(anchorOverride||performance.now()>=restoreHoldUntil))gallery.scrollTop=position.y+anchor.offset*(position.width/anchor.width)-(anchor.viewportOffset||0);
  }
@@ -869,12 +869,29 @@ function mountRasterPreview(a,unsupported){
  return {element,zoomBy:factor=>setZoom(zoom*factor,null,true),resetZoom:()=>setZoom(1,null,true),
   dispose(){disposed=true;zoomMotion?.cancel();clearTimeout(timer);observer.disconnect();image.removeAttribute('src');element.remove();}};
 }
+function documentActions(asset){
+ const bar=el('div','reader-toolbar');
+ bar.append(action('Quick Look',()=>api.quickLook(asset.id)),action('Open original',()=>api.openFile(asset.id)));
+ return bar;
+}
 function renderPreview(){previewPlayer?.dispose();previewPlayer=null;const a=current();if(!a)return;const scope=previewScope||visible;const i=scope.findIndex(x=>x.id===a.id),total=pagedCatalog&&!previewScope?catalogTotal:scope.length;$('#preview').setAttribute('aria-label','Preview: '+a.name);$('#preview-file-name').textContent=a.name;$('#preview-index').textContent=(i+1).toLocaleString()+' / '+total.toLocaleString();$('#previous').disabled=i<=0;$('#next').disabled=i>=total-1;
   const arrow=document.activeElement;
   if(arrow===$('#previous')&&$('#previous').disabled)($('#next').disabled?$('#preview'):$('#next')).focus({preventScroll:true});
   else if(arrow===$('#next')&&$('#next').disabled)($('#previous').disabled?$('#preview'):$('#previous')).focus({preventScroll:true});
   const content=$('#preview-content');content.replaceChildren();const unsupported=()=>{const div=el('div','unsupported');div.append(placeholder(a),el('p','','Open this file with macOS Quick Look.'),action('Quick Look',()=>api.quickLook(a.id)));content.replaceChildren(div);};
-if(SmartCards.isNote(a)){previewPlayer=SmartCards.mountNote(a);content.append(previewPlayer.element);}else if(CanvasFormats.supports(a.ext)){previewPlayer=CanvasFormats.mount(a);content.append(previewPlayer.element);}else if(['video','audio'].includes(kind(a))){previewPlayer=createPlayer(a);content.append(previewPlayer.element);}else if(kind(a)==='image'){previewPlayer=mountRasterPreview(a,unsupported);content.append(previewPlayer.element);}else if(kind(a)==='pdf'){const frame=el('iframe');frame.title=a.name;frame.src='asset://file/'+a.id;content.append(frame);}else if(kind(a)==='link'){previewPlayer=mountBookmark(a);content.append(previewPlayer.element);}else if(['md','txt','json','csv','css','js','ts','xml','log'].includes(a.ext)&&a.size<=2*1024*1024){const text=el('pre','text-preview','Loading…');content.append(text);api.readText(a.id).then(value=>{if(text.isConnected)text.textContent=value;}).catch(e=>{text.textContent=e.message;});}else {const img=el('img','image-preview');img.alt=a.name;img.src='asset://preview/'+a.id;img.onerror=()=>{if(img.parentElement!==content)return;unsupported();const message=content.querySelector('.unsupported p');if(message)message.textContent=['swf','epub'].includes(a.ext)?'This format needs a compatible preview plugin. Importing, organizing and exporting remain available.':'No compatible preview decoder is available for this file on this Mac.';};content.append(img);}
+if(['doc','docx','rtf','odt'].includes(a.ext)){
+ previewPlayer=mountWordReader(a);
+ content.append(previewPlayer.element);
+}else if(['aep','aepx','aet','aetx','xlsx','xls','pptx','ppt','pages','numbers','key'].includes(a.ext)){
+ const viewer=el('div','document-viewer');
+ viewer.append(documentActions(a));
+ const image=el('img','project-preview');
+ image.alt=a.name;
+ image.onerror=()=>image.replaceWith(placeholder(a));
+ image.src='asset://preview/'+a.id;
+ viewer.append(image);
+ content.append(viewer);
+}else if(SmartCards.isNote(a)){previewPlayer=SmartCards.mountNote(a);content.append(previewPlayer.element);}else if(CanvasFormats.supports(a.ext)){previewPlayer=CanvasFormats.mount(a);content.append(previewPlayer.element);}else if(['video','audio'].includes(kind(a))){previewPlayer=createPlayer(a);content.append(previewPlayer.element);}else if(kind(a)==='image'){previewPlayer=mountRasterPreview(a,unsupported);content.append(previewPlayer.element);}else if(kind(a)==='pdf'){const frame=el('iframe');frame.title=a.name;frame.src='asset://file/'+a.id;content.append(frame);}else if(kind(a)==='link'){previewPlayer=mountBookmark(a);content.append(previewPlayer.element);}else if(['md','txt','json','csv','css','js','ts','xml','log'].includes(a.ext)&&a.size<=2*1024*1024){const text=el('pre','text-preview','Loading…');content.append(text);api.readText(a.id).then(value=>{if(text.isConnected)text.textContent=value;}).catch(e=>{text.textContent=e.message;});}else {const img=el('img','image-preview');img.alt=a.name;img.src='asset://preview/'+a.id;img.onerror=()=>{if(img.parentElement!==content)return;unsupported();const message=content.querySelector('.unsupported p');if(message)message.textContent=['swf','epub'].includes(a.ext)?'This format needs a compatible preview plugin. Importing, organizing and exporting remain available.':'No compatible preview decoder is available for this file on this Mac.';};content.append(img);}
  showThumbnailDimensions(a,content);
 }
 async function openPaletteAsset(asset){

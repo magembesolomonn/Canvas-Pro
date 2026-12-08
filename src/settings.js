@@ -116,15 +116,24 @@
         stopHover();
         this.open('about');
       };
-      this.checkUpdateAvailability();
-      setInterval(() => this.checkUpdateAvailability(), 24 * 60 * 60 * 1000);
+      const interval = 2 * 60 * 1000;
+      let lastCheck = -Infinity;
+      const check = () => {
+        lastCheck = performance.now();
+        this.checkUpdateAvailability();
+      };
+      check();
+      setInterval(check, interval);
+      window.addEventListener('online', check);
+      window.addEventListener('focus', () => {
+        if (performance.now() - lastCheck >= interval / 2) check();
+      });
       $('#settings-licenses-toggle').onclick = event => {
         const card = $('#settings-licenses');
         const open = card.hidden;
         card.hidden = !open;
         event.currentTarget.setAttribute('aria-expanded', String(open));
       };
-      this.show('library');
     },
 
     pane(name) {
@@ -188,10 +197,8 @@
       const needle = query.trim().toLowerCase();
       let first = null;
       for (const item of this.navItems) {
-        const label = item.querySelector('.settings-nav-label').textContent;
-        const pane = this.panes.get(item.dataset.settingsPane);
-        const body = pane ? pane.textContent : '';
-        const hit = !needle || (label + ' ' + body).toLowerCase().includes(needle);
+        const name = item.dataset.settingsPane;
+        const hit = !needle || (this.titles.get(name) + ' ' + this.pane(name).textContent).toLowerCase().includes(needle);
         item.hidden = !hit;
         if (hit && !first) first = item;
       }
@@ -201,11 +208,19 @@
         if (title) title.hidden = !visible;
         group.hidden = !visible;
       }
-      if (needle && first) this.show(first.dataset.settingsPane);
+      const current = this.pane(this.currentPane);
+      if (!first) {
+        current.hidden = true;
+        $('#settings-title').textContent = 'Search results';
+      } else {
+        const next = needle ? first.dataset.settingsPane : this.currentPane;
+        if (next !== this.currentPane || current.hidden) this.show(next);
+      }
       let empty = $('#settings-no-results');
       if (!empty && needle && !first) {
         empty = document.createElement('p');
         empty.id = 'settings-no-results';
+        empty.setAttribute('role', 'status');
         empty.className = 'settings-note';
         empty.textContent = 'No settings found. Try a different search.';
         $('#settings-scroll').append(empty);

@@ -4,8 +4,13 @@ All file types can be imported, tagged, collected, exported and stored without c
 
 | Format | Preview implementation and limits |
 | --- | --- |
+| Word (DOCX, DOC), RTF, ODT | Scrollable document reader for paragraphs, tables, embedded raster images, headers, footers and notes. macOS converts DOC, RTF and ODT for reading. Use Quick Look or Open original for exact pagination, charts, embedded objects or protected files. |
+| After Effects (AEP, AEPX, AET, AETX) | Shows the macOS preview when available. Open original uses the associated application. Composition playback and linked footage require After Effects. |
+| Excel, PowerPoint, Pages, Numbers, Keynote | System preview when available, with Quick Look and Open original. |
+| PDF | In-app PDF viewer with page navigation. |
+| WAV, Ogg, Opus, MP3, M4A, AAC, FLAC, AIFF | In-app audio player. Playback depends on the codec inside the file. WAV and Ogg Opus playback verified. |
 | PSD / PSB | In-app flattened image preview using macOS, up to 1800 px; no layer editing. PSD fixture verified. |
-| AVIF, JFIF, JPE | Image viewer with native decoding fallback. |
+| JPEG, JFIF, JPE, PNG, GIF, WebP, AVIF | In-app image viewer with zoom. JPEG, GIF, WebP and AVIF decoding verified with image fixtures. |
 | JPEG XL (`jxl`, `jpegxl`) | macOS ImageIO / native image preview; depends on macOS decoder availability. |
 | EPS | Bundled Ghostscript WebAssembly rasterizer in a disposable worker, with a 15-second decoding limit. No external application required. |
 | INSP | Standard JPEG-compatible INSP images decode directly; other variants depend on native macOS decoding. |

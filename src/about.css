@@ -1,0 +1,30 @@
+:root {
+  color-scheme: light dark;
+  font: 13px/1.4 -apple-system, BlinkMacSystemFont, sans-serif;
+  color: light-dark(#242424, #ededed);
+  background: light-dark(#fafafa, #212121);
+}
+body {
+  margin: 0;
+  -webkit-app-region: drag;
+}
+main {
+  box-sizing: border-box;
+  min-height: 100vh;
+  padding: 44px 24px 22px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+h1 {
+  margin: 12px 0 6px;
+  font-size: 18px;
+}
+p { margin: 0; }
+#version { margin-top: 12px; }
+footer {
+  margin-top: auto;
+  padding-top: 16px;
+  color: light-dark(#555, #c5c5c5);
+}

@@ -84,6 +84,7 @@ contextBridge.exposeInMainWorld('library', {
   openFile:id=>ipcRenderer.invoke('open-file',id),
   copySource:id=>ipcRenderer.invoke('copy-source',id),
   bulkUpdate: (ids,operation)=>ipcRenderer.invoke('bulk-update',ids,operation),
+  readDocument:id=>ipcRenderer.invoke('read-document',id),
   readText:id=>ipcRenderer.invoke('read-text',id),
   showExtension:()=>ipcRenderer.invoke('show-extension'),
   onLibraryChanged:fn=>on('library-changed',fn),

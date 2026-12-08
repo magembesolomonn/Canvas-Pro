@@ -25,6 +25,18 @@ const before=await js("document.body.classList.contains('hide-sidebar')");shortc
  await js(`(async()=>{const wait=ms=>new Promise(r=>setTimeout(r,ms));setView('trash');for(let i=0;i<60&&(catalogKey!==JSON.stringify(catalogQuery())||!visible.length);i++)await wait(40);select(visible[0].id);$('#gallery').focus();})()`);shortcut('Backspace');await wait(60);assert.equal((await js('api.list()')).assets.filter(a=>ids.includes(a.id)).length,2);
  const typingId=await js(`(async()=>{const wait=ms=>new Promise(r=>setTimeout(r,ms));setView('all');for(let i=0;i<60&&(catalogKey!==JSON.stringify(catalogQuery())||!visible.length);i++)await wait(40);const a=visible[0];select(a.id);await new Promise(r=>requestAnimationFrame(r));renderInspector();const field=$('#inspector input[aria-label="File name"]');field.focus();field.select();return a.id;})()`);shortcut('Backspace');await wait(40);assert.equal((await js('api.list()')).assets.find(a=>a.id===typingId).trash,0);await js(`(()=>{const field=$('#inspector input[aria-label="File name"]');field.value=assetById.get('${typingId}').name;$('#gallery').focus();})()`);console.log('TEXT_EDIT_SAFE',true);
  shortcut('F');await wait(30);assert.equal(await js("document.activeElement.id"),'search');shortcut(',');await wait(30);assert.equal(await js("$('#settings-dialog').open"),true);const updateUI=await js(`(()=>{SettingsUI.pendingUpdateVersion='1.1.4';SettingsUI.updateProgress({phase:'download',percent:42,received:1,total:2});const status=$('#settings-update-status').textContent,bar=$('#settings-update-progress');const result={status,hidden:bar.hidden,value:bar.value};bar.hidden=true;bar.value=0;SettingsUI.pendingUpdateVersion='';return result;})()`);console.log('UPDATE_PROGRESS_UI',JSON.stringify(updateUI));assert.match(updateUI.status,/Downloading Canvas Pro 1\.1\.4/);assert.match(updateUI.status,/42%/);assert.equal(updateUI.hidden,false);assert.equal(updateUI.value,42);const updateFlow=await js(`(async()=>{let unsubscribe=false;const fake={onUpdateProgress:fn=>{fake.progress=fn;return()=>{unsubscribe=true;};},updateCheck:async()=>({available:true,version:'1.1.4',currentVersion:'1.1.3',installable:true}),updateDownload:async()=>{fake.progress({phase:'download',percent:55,received:1,total:2});return{};},updateInstall:async()=>({installing:true})};SettingsUI.updateApi=fake;await SettingsUI.checkUpdates('1.1.4');const result={status:$('#settings-update-status').textContent,disabled:$('#settings-check-updates').disabled,hidden:$('#settings-update-progress').hidden,value:$('#settings-update-progress').value,updating:SettingsUI.updating,unsubscribe};SettingsUI.updateApi={onUpdateProgress:()=>()=>{},updateCheck:async()=>({available:true,version:'1.1.4',currentVersion:'1.1.3',installable:false,reason:'Move Canvas Pro to Applications.'}),updateDownload:async()=>{},updateInstall:async()=>{}};await SettingsUI.checkUpdates();result.blocked=$('#settings-update-status').textContent;SettingsUI.updateApi={onUpdateProgress:()=>()=>{},updateCheck:async()=>({available:false,version:'1.1.3',currentVersion:'1.1.3',installable:false,reason:null}),updateDownload:async()=>{},updateInstall:async()=>{}};await SettingsUI.checkUpdates();result.current=$('#settings-update-status').textContent;delete SettingsUI.updateApi;$('#settings-update-progress').hidden=true;$('#settings-update-progress').value=0;$('#settings-update-status').textContent='';return result;})()`);console.log('UPDATE_FLOW_UI',JSON.stringify(updateFlow));assert.match(updateFlow.status,/restarting with version 1\.1\.4/);assert.equal(updateFlow.disabled,false);assert.equal(updateFlow.hidden,false);assert.equal(updateFlow.value,55);assert.equal(updateFlow.updating,false);assert.equal(updateFlow.unsubscribe,true);assert.match(updateFlow.blocked,/Move Canvas Pro to Applications/);assert.match(updateFlow.current,/1\.1\.3 is up to date/);await js("$('#settings-dialog').close();$('#gallery').focus()");
+ const searchRecovery=await js(`(()=>{
+  SettingsUI.open('about');
+  const search=$('#settings-search');
+  const type=value=>{search.value=value;search.dispatchEvent(new Event('input'));};
+  type('nomatchingpaneforthisquery');
+  const empty=!$('#settings-no-results').hidden&&!document.querySelector('.settings-pane:not([hidden])');
+  type('');
+  const restored=!$('#settings-pane-about').hidden&&$('#settings-no-results').hidden;
+  $('#settings-dialog').close();
+  return {empty,restored};
+ })()`);
+ assert.deepEqual(searchRecovery,{empty:true,restored:true});
  const updateNotice=await js(`(async()=>{
   let downloads=0,installs=0,passive=false;
   SettingsUI.updateApi={
@@ -32,7 +44,8 @@ const before=await js("document.body.classList.contains('hide-sidebar')");shortc
    updateDownload:async()=>{downloads++;},
    updateInstall:async()=>{installs++;},
   };
-  await SettingsUI.checkUpdateAvailability();
+  window.dispatchEvent(new Event('online'));
+  await SettingsUI.updateCheckInFlight;
   const notice=$('#sidebar-update');
   notice.focus();notice.click();
   const result={visible:!notice.hidden,title:notice.title,pane:SettingsUI.currentPane,
@@ -75,9 +88,9 @@ assert.equal(lightPalette.sidebar,'rgb(247, 247, 247)');assert.equal(lightPalett
  await js(`(()=>{$('#view-menu').hidePopover();SettingsUI.open('about');SettingsUI.pendingUpdateVersion='1.1.4';SettingsUI.updateProgress({phase:'download',percent:42,received:1,total:2});})()`);await wait(200);const alignment=await js(`(()=>{
   const rect=id=>document.getElementById(id).getBoundingClientRect();
   const button=rect('settings-check-updates'),status=rect('settings-update-status'),bar=rect('settings-update-progress');
-  const row=$('.settings-update'),inset=parseFloat(getComputedStyle(row).paddingRight);
-  return {aligned:button.left===status.left&&status.left===bar.left,stacked:button.bottom<status.top&&status.bottom<bar.top,
-   inset:Math.abs(row.getBoundingClientRect().right-bar.right-inset)<1};
+  const row=$('.settings-update').getBoundingClientRect(),center=row.left+row.width/2;
+  return {aligned:[button,status,bar].every(rect=>Math.abs(rect.left+rect.width/2-center)<1),stacked:button.bottom<status.top&&status.bottom<bar.top,
+   inset:bar.width<=360&&bar.width<=row.width*0.8};
  })()`);
  assert.deepEqual(alignment,{aligned:true,stacked:true,inset:true});
  fs.writeFileSync('/private/tmp/canvas-settings-update-light.png',(await win.webContents.capturePage()).toPNG());await js(`(()=>{$('#settings-dialog').close();$('#settings-update-progress').hidden=true;$('#settings-update-status').textContent='';SettingsUI.pendingUpdateVersion='';})()`);

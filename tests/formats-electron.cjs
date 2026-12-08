@@ -5,6 +5,51 @@ for(const ext of ['psd','html','mhtml','epub','stl','ply','3mf','glb','3ds','dae
 const workerUse=await win.webContents.executeJavaScript(`modelWorkerEvents`);console.log('MODEL_WORKERS',JSON.stringify(workerUse));if(workerUse.length<4||workerUse.some(w=>!w.terminated))throw Error('Model decoding must use disposable background workers');
 const cancellation=await win.webContents.executeJavaScript(`(async()=>{const count=modelWorkerEvents.length;select(assets.find(a=>a.ext==='ifc').id);openPreview();for(let i=0;i<100&&modelWorkerEvents.length===count;i++)await new Promise(r=>setTimeout(r,5));closePreview();await new Promise(r=>setTimeout(r,30));return {started:modelWorkerEvents.length>count,terminated:modelWorkerEvents.at(-1)?.terminated};})()`);console.log('MODEL_CANCEL',JSON.stringify(cancellation));if(!cancellation.started||!cancellation.terminated)throw Error('Model worker was not cancelled on close');
 const run=code=>win.webContents.executeJavaScript(code);
+const folder=process.env.AGAGWU_DATA_DIR;
+const {execFileSync}=require('node:child_process');
+const source=path.join(folder,'Long document.txt');
+fs.writeFileSync(source,['First paragraph',...Array(300).fill('A line of document content.'),'Last paragraph'].join('\n'));
+const documents=['doc','docx'].map(ext=>{
+ const output=path.join(folder,'Long document.'+ext);
+ execFileSync('/usr/bin/textutil',['-convert',ext,'-output',output,source]);
+ return output;
+});
+const {unzipSync,zipSync,strToU8,strFromU8}=require('fflate');
+const parts=unzipSync(fs.readFileSync(documents[1]));
+const appendXml=(file,end,extra)=>{parts[file]=strToU8(strFromU8(parts[file]).replace(end,extra+end));};
+appendXml('word/document.xml','</w:body>','<w:tbl><w:tr><w:tc><w:p><w:r><w:t>Table cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p><w:r><w:pict><v:shape><v:imagedata r:id="fixtureImage"/></v:shape></w:pict></w:r></w:p>');
+appendXml('word/_rels/document.xml.rels','</Relationships>','<Relationship Id="fixtureImage" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/fixture.png"/>');
+appendXml('[Content_Types].xml','</Types>','<Default Extension="png" ContentType="image/png"/>');
+parts['word/media/fixture.png']=fs.readFileSync(path.join(__dirname,'fixtures/Square.png'));
+fs.writeFileSync(documents[1],zipSync(parts));
+const jpg=path.join(folder,'Preview.jpeg');
+fs.writeFileSync(jpg,require('electron').nativeImage.createFromPath(path.join(__dirname,'fixtures/Square.png')).toJPEG(80));
+const project=path.join(folder,'Project.aepx');
+fs.writeFileSync(project,'<?xml version="1.0"?><AfterEffectsProject/>');
+const samples=[...documents,jpg,project,...['Preview.avif','Silence.ogg','test-tone.wav'].map(name=>path.join(__dirname,'fixtures',name))];
+await run(`api.importPaths(${JSON.stringify(samples)},null).then(()=>refresh())`);
+for(const ext of ['doc','docx','avif','jpeg','wav','ogg','aepx']){
+ const result=await run(`(async()=>{
+  select(assets.find(a=>a.ext==='${ext}').id);openPreview();
+  const content=$('#preview-content');
+  for(let i=0;i<200;i++){
+   const reader=content.querySelector('.document-reader');
+   if(reader?.textContent.includes('Last paragraph')){
+    const viewer=reader.parentElement;viewer.scrollTop=viewer.scrollHeight;
+    if(viewer.scrollTop>0&&('${ext}'!=='docx'||reader.querySelector('td')?.textContent==='Table cell'&&reader.querySelector('img')?.naturalWidth))return true;
+   }
+   if(['avif','jpeg'].includes('${ext}')&&content.querySelector('.raster-preview img')?.naturalWidth)return true;
+   const audio=content.querySelector('audio');
+   if(audio?.readyState>=2&&audio.duration>0){await audio.play();audio.pause();return true;}
+   if('${ext}'==='aepx'&&content.textContent.includes('Open original')&&content.textContent.includes('Quick Look'))return true;
+   await new Promise(r=>setTimeout(r,30));
+  }
+  return content.textContent.slice(-250);
+ })()`);
+ assert.equal(result,true,ext+' preview: '+result);
+ await run('closePreview()');
+}
+console.log('WORD_DOCUMENT_AND_MEDIA_PREVIEWS_OK');
 const webp=await run(`(()=>{
  const canvas=document.createElement('canvas');
  canvas.width=32;canvas.height=24;

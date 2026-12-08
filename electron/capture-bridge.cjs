@@ -3,7 +3,7 @@ const {execFile}=require('node:child_process'),{promisify}=require('node:util');
 const {assertPublicHost}=require('./browser-fetch.cjs');
 const {publicFetch}=require('./public-fetch.cjs');
 const execute=promisify(execFile);
-const extensions={'image/jpeg':'jpg','image/png':'png','image/webp':'webp','image/gif':'gif','image/avif':'avif','image/svg+xml':'svg','image/apng':'png','video/mp4':'mp4','video/x-m4v':'m4v','video/3gpp':'3gp','video/webm':'webm','video/quicktime':'mov','audio/mpeg':'mp3','audio/mp4':'m4a','audio/wav':'wav','application/pdf':'pdf'};
+const extensions={'image/jpeg':'jpg','image/png':'png','image/webp':'webp','image/gif':'gif','image/avif':'avif','image/svg+xml':'svg','image/apng':'png','video/mp4':'mp4','video/x-m4v':'m4v','video/3gpp':'3gp','video/webm':'webm','video/quicktime':'mov','audio/mpeg':'mp3','audio/mp4':'m4a','audio/wav':'wav','audio/ogg':'ogg','audio/flac':'flac','audio/aac':'aac','audio/x-wav':'wav','application/pdf':'pdf'};
 function clean(value){let name=String(value||'').replace(/[\x00-\x1f/\\:*?"<>|]/g,' ').trim().slice(0,180)||'Web capture';while(Buffer.byteLength(name)>160)name=Array.from(name).slice(0,-1).join('');return name;}
 function webURL(value){const u=new URL(value);if(!['http:','https:'].includes(u.protocol)||u.username||u.password)throw new Error('This media uses a browser-only or protected stream. Save the page or capture a screenshot instead.');return u.href;}
 async function assertFetchable(value,allowPrivate=false){const url=new URL(webURL(value));if(!allowPrivate)await assertPublicHost(url.hostname.replace(/^\[|\]$/g,''));return url.href;}

@@ -1,0 +1,33 @@
+using System;
+using System.IO;
+using System.Diagnostics;
+using System.Collections.Specialized;
+using System.Windows.Forms;
+using System.Text;
+class CanvasHost {
+    [STAThread]
+    static int Main(string[] args) {
+        try {
+            if (args.Length == 1 && args[0] == "--clipboard-read") {
+                foreach (string file in Clipboard.GetFileDropList())
+                    Console.WriteLine(Convert.ToBase64String(Encoding.UTF8.GetBytes(file)));
+                return 0;
+            }
+            if (args.Length == 1 && args[0] == "--clipboard-write") {
+                var files = new StringCollection();
+                string line;
+                while ((line = Console.ReadLine()) != null)
+                    files.Add(Encoding.UTF8.GetString(Convert.FromBase64String(line)));
+                Clipboard.SetFileDropList(files);
+                return 0;
+            }
+            string root = AppDomain.CurrentDomain.BaseDirectory;
+            var start = new ProcessStartInfo(Path.Combine(root, "Canvas Pro.exe"),
+                "\"" + Path.Combine(root, "resources", "app", "electron", "native-host.cjs") + "\"");
+            start.UseShellExecute = false;
+            start.CreateNoWindow = true;
+            start.EnvironmentVariables["ELECTRON_RUN_AS_NODE"] = "1";
+            using (var host = Process.Start(start)) { host.WaitForExit(); return host.ExitCode; }
+        } catch (Exception e) { Console.Error.WriteLine(e.Message); return 1; }
+    }
+}

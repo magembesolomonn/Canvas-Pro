@@ -1,0 +1,31 @@
+$ErrorActionPreference = 'Stop'
+Set-Location (Join-Path $PSScriptRoot '../..')
+$root = (Get-Location).Path
+$version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+$electron = (Get-Content package-lock.json -Raw | ConvertFrom-Json).packages.'node_modules/electron'.version
+if ($electron -ne '45.2.1') { throw 'Update the Windows Electron checksum for this version.' }
+$build = Join-Path $root 'dist/windows'
+$runtime = Join-Path $build 'runtime'
+if (Test-Path $runtime) { throw "Move the existing $runtime aside before rebuilding." }
+New-Item -ItemType Directory -Force $build | Out-Null
+$zip = Join-Path $build "electron-v$electron-win32-x64.zip"
+if (!(Test-Path $zip)) {
+  curl.exe --fail --location --retry 3 --output $zip "https://github.com/electron/electron/releases/download/v$electron/electron-v$electron-win32-x64.zip"
+  if ($LASTEXITCODE) { throw 'Electron download failed.' }
+}
+if ((Get-FileHash $zip).Hash -ne '7c342aee45d5b4ccafe5dfe9037028796b082735a576e21e2b4e2d8422ebb727') { throw 'Unexpected Electron runtime checksum.' }
+Expand-Archive $zip $runtime
+Rename-Item "$runtime/electron.exe" 'Canvas Pro.exe'
+Remove-Item "$runtime/resources/default_app.asar"
+$appDir = New-Item -ItemType Directory "$runtime/resources/app"
+foreach ($folder in 'electron','src','chrome-extension') { Copy-Item $folder $appDir -Recurse }
+@{ name='canvas-pro'; productName='Canvas Pro'; version=$version; main='electron/main.cjs' } | ConvertTo-Json | Set-Content -Encoding ascii "$appDir/package.json"
+$csc = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
+& $csc /nologo /target:exe /platform:x64 /reference:System.Windows.Forms.dll "/out:$runtime/CanvasHost.exe" scripts/windows/CanvasHost.cs
+if ($LASTEXITCODE) { throw 'Native helper build failed.' }
+node scripts/windows/host-manifest.cjs $runtime
+if ($LASTEXITCODE) { throw 'Native messaging manifest failed.' }
+$iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6/ISCC.exe'
+if (!(Test-Path $iscc)) { $iscc = (Get-Command ISCC.exe -ErrorAction Stop).Source }
+& $iscc "/DAppVersion=$version" "/DRuntime=$runtime" "/DOutput=$build" scripts/windows/installer.iss
+if ($LASTEXITCODE) { throw 'Installer build failed.' }
