@@ -871,14 +871,14 @@ function mountRasterPreview(a,unsupported){
 }
 function documentActions(asset){
  const bar=el('div','reader-toolbar');
- bar.append(action('Quick Look',()=>api.quickLook(asset.id)),action('Open original',()=>api.openFile(asset.id)));
+ bar.append(action(api.platform==='win32'?'Windows preview':'Quick Look',()=>safe(()=>api.quickLook(asset.id))),action('Open original',()=>api.openFile(asset.id)));
  return bar;
 }
 function renderPreview(){previewPlayer?.dispose();previewPlayer=null;const a=current();if(!a)return;const scope=previewScope||visible;const i=scope.findIndex(x=>x.id===a.id),total=pagedCatalog&&!previewScope?catalogTotal:scope.length;$('#preview').setAttribute('aria-label','Preview: '+a.name);$('#preview-file-name').textContent=a.name;$('#preview-index').textContent=(i+1).toLocaleString()+' / '+total.toLocaleString();$('#previous').disabled=i<=0;$('#next').disabled=i>=total-1;
   const arrow=document.activeElement;
   if(arrow===$('#previous')&&$('#previous').disabled)($('#next').disabled?$('#preview'):$('#next')).focus({preventScroll:true});
   else if(arrow===$('#next')&&$('#next').disabled)($('#previous').disabled?$('#preview'):$('#previous')).focus({preventScroll:true});
-  const content=$('#preview-content');content.replaceChildren();const unsupported=()=>{const div=el('div','unsupported');div.append(placeholder(a),el('p','','Open this file with macOS Quick Look.'),action('Quick Look',()=>api.quickLook(a.id)));content.replaceChildren(div);};
+  const content=$('#preview-content');content.replaceChildren();const unsupported=()=>{const div=el('div','unsupported');div.append(placeholder(a),el('p','',api.platform==='win32'?'Preview this file with its Windows preview handler.':'Open this file with macOS Quick Look.'),action(api.platform==='win32'?'Windows preview':'Quick Look',()=>safe(()=>api.quickLook(a.id))));content.replaceChildren(div);};
 if(['doc','docx','rtf','odt'].includes(a.ext)){
  previewPlayer=mountWordReader(a);
  content.append(previewPlayer.element);

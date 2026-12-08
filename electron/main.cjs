@@ -1095,7 +1095,11 @@ app.whenReady().then(async () => {
   ipcMain.handle('quick-look', async (event, id) => {
     trusted(event);
     if (process.platform === 'darwin') win.previewFile(library.file(id), library.asset(id).name);
-    else shell.showItemInFolder(library.file(id));
+    else {
+      const file=library.file(id);
+      try{await run(path.join(path.dirname(process.execPath),'CanvasHost.exe'),['--preview',file,library.asset(id).name],{windowsHide:true});}
+      catch{throw Error('Windows has no available preview handler for this file. Use Open original to open it in its associated app.');}
+    }
   });
   ipcMain.handle('show-library', event => {trusted(event);return shell.openPath(library.root);});
   const appMenu=process.platform==='darwin'?{

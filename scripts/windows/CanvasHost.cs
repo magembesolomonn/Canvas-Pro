@@ -27,6 +27,7 @@ class CanvasHost {
                     Console.WriteLine(image.Width + "x" + image.Height);
                 return 0;
             }
+            if (args.Length == 3 && args[0] == "--preview") return PreviewWindow.Show(args[1], args[2]);
             string root = AppDomain.CurrentDomain.BaseDirectory;
             var start = new ProcessStartInfo(Path.Combine(root, "Canvas Pro.exe"),
                 "\"" + Path.Combine(root, "resources", "app", "electron", "native-host.cjs") + "\"");

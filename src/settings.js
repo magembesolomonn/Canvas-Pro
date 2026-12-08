@@ -51,7 +51,13 @@
     init() {
       const dialog = $('#settings-dialog');
       if (!dialog) return;
-      if(api.platform==='win32')$('#settings-edition').textContent='Windows · x64';
+      if(api.platform==='win32'){
+        $('#settings-edition').textContent='Windows · x64';
+        $('#reveal-library-folder').textContent='Show in File Explorer';
+        const shortcut=text=>text.replaceAll('⇧','Shift+').replaceAll('⌥','Alt+').replace(/⌘\s*/g,'Ctrl+');
+        for(const key of document.querySelectorAll('kbd'))key.textContent=shortcut(key.textContent);
+        for(const control of document.querySelectorAll('[title*="⌘"]'))control.title=shortcut(control.title);
+      }
       for (const pane of dialog.querySelectorAll('.settings-pane')) {
         const name = pane.dataset.settingsPane;
         pane.id = 'settings-pane-' + name;

@@ -24,7 +24,7 @@ $hostSource = Join-Path $PSScriptRoot 'CanvasHost.cs'
 node scripts/windows/bundle-text-model.cjs (Join-Path $runtime resources)
 if ($LASTEXITCODE) { throw 'Could not bundle the verified offline text model.' }
 $csc = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
-& $csc /nologo /target:exe /platform:x64 /reference:System.Windows.Forms.dll /reference:System.Drawing.dll "/out:$runtime/CanvasHost.exe" $hostSource
+& $csc /nologo /target:exe /platform:x64 /reference:System.Windows.Forms.dll /reference:System.Drawing.dll "/out:$runtime/CanvasHost.exe" $hostSource (Join-Path $PSScriptRoot PreviewWindow.cs)
 if ($LASTEXITCODE) { throw 'Native helper build failed.' }
 node scripts/windows/host-manifest.cjs $runtime
 if ($LASTEXITCODE) { throw 'Native messaging manifest failed.' }
