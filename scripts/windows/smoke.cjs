@@ -50,7 +50,7 @@ async function exercise(testMode){
   for(let i=0;i<40&&!await evaluate("!!document.querySelector('.card')");i++)await wait(250);
   assert.equal(await evaluate("api.appVersion ? api.appVersion() : api.version()"),pkg.version);
   assert.ok(await evaluate("!!document.querySelector('.card')"),'Imported asset missing');
-  await evaluate("select(assets[0].id);openPreview();true");
+  await evaluate("select(assets.find(asset=>asset.ext==='png').id);openPreview();true");
   await until("document.querySelector('.raster-preview img')?.naturalWidth>0",'image preview');
   await evaluate("closePreview();InfiniteCanvas.start();true");
   await until("!!document.querySelector('.infinite-item')",'infinite canvas');
