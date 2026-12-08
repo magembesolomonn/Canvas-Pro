@@ -8,12 +8,27 @@ async function verifyHelium(install) {
   const extension=path.join(install,'resources','app','chrome-extension');
   const id=fs.readFileSync(path.join(extension,'extension-id.txt'),'utf8').trim();
   const profile=fs.mkdtempSync(path.join(os.tmpdir(),'helium-capture-'));
-  const browser=spawn(process.env.CANVAS_HELIUM_EXE,['--user-data-dir='+profile,'--no-first-run','--remote-debugging-port=19238','--load-extension='+extension,'--disable-extensions-except='+extension,'chrome-extension://'+id+'/popup.html'],{stdio:'ignore'});
+  const browser=spawn(process.env.CANVAS_HELIUM_EXE,['--user-data-dir='+profile,'--headless=new','--no-first-run','--enable-unsafe-extension-debugging','--remote-debugging-port=19238','about:blank'],{stdio:'ignore'});
   let ws;
   try{
+    let version;
+    for(let i=0;i<100&&!version;i++){
+      try{version=await (await fetch('http://127.0.0.1:19238/json/version')).json();}catch{await sleep(300);}
+    }
+    assert.ok(version,'Helium did not start');
+    const control=new WebSocket(version.webSocketDebuggerUrl);
+    try{
+      await new Promise((ok,fail)=>{control.onopen=ok;control.onerror=fail;});
+      const loaded=new Promise((ok,fail)=>{control.onmessage=event=>{
+        const data=JSON.parse(event.data);
+        if(data.id===1){if(data.error)fail(Error(JSON.stringify(data.error)));else ok(data.result);}
+      };});
+      control.send(JSON.stringify({id:1,method:'Extensions.loadUnpacked',params:{path:extension}}));
+      assert.equal((await loaded).id,id);
+    }finally{control.close();}
     let page;
     for(let i=0;i<100&&!page;i++){
-      try{page=(await (await fetch('http://127.0.0.1:19238/json/list')).json()).find(p=>p.url.startsWith('chrome-extension://'+id+'/'));}catch{}
+      try{page=(await (await fetch('http://127.0.0.1:19238/json/list')).json()).find(p=>p.type==='service_worker' && p.url==='chrome-extension://'+id+'/worker.js');}catch{}
       if(!page)await sleep(300);
     }
     assert.ok(page,'Helium did not load the installed extension');
