@@ -179,7 +179,7 @@ class Updater {
     this.openCommand = openCommand;
     this.allowAnyLocation = allowAnyLocation;
     this.allowUnsigned = allowUnsigned;
-    this.requireSignedManifest = !!requireSignedManifest && !allowUnsigned;
+    this.requireSignedManifest = (platform === 'win32' || (!!requireSignedManifest && !allowUnsigned));
     this.verifySignature = verifySignature;
     this.now = now;
     this.release = null;
@@ -194,6 +194,10 @@ class Updater {
   }
 
   installBlocker() {
+    if (this.platform === 'win32') {
+      return this.isPackaged && path.basename(this.appBundle) === 'Canvas Pro.exe' && fs.existsSync(this.appBundle)
+        ? null : 'Updates require an installed copy of Canvas Pro.';
+    }
     if (this.platform !== 'darwin') return 'Automatic updates are available on macOS only.';
     if (!this.isPackaged) return 'Automatic updates need the installed Canvas Pro app. This development copy cannot replace itself.';
     if (!this.appBundle || !this.appBundle.endsWith('.app')) return 'Canvas Pro could not locate its application bundle.';
@@ -245,10 +249,13 @@ class Updater {
     const version = String(release?.tag_name || release?.name || '').trim().replace(/^v/i, '');
     if (!/^\d+(?:\.\d+)*$/.test(version)) throw new UpdateError('The latest GitHub release has no usable version number.', 'bad-release');
     const assets = releaseAssets(release);
+    if (this.platform === 'win32') {
+      assets.dmg = release.assets?.find(asset => asset.name === 'Canvas-Pro-' + version + '-windows-x64.exe');
+    }
     const available = compareVersions(version, this.currentVersion) > 0;
     const blocker = available ? this.installBlocker() : null;
     let reason = blocker;
-    if (available && !reason && !assets.dmg) reason = 'The latest release does not include an Apple Silicon disk image.';
+    if (available && !reason && !assets.dmg) reason = this.platform === 'win32' ? 'The release has no Windows x64 installer.' : 'The latest release does not include an Apple Silicon disk image.';
     if (available && !reason && !assets.sums) reason = 'The latest release does not include a SHA-256 checksum, so it cannot be installed automatically.';
     if (available && !reason && !assets.sig && this.requireSignedManifest) reason = 'The latest release does not include a signed checksum manifest, so it cannot be installed automatically.';
     this.release = available && !reason ? {
@@ -363,7 +370,7 @@ class Updater {
       this.progress({ phase: 'verify', message: 'Verifying the download…' });
       const actual = await fileSha256(dmgPath);
       if (actual !== expected) throw new UpdateError('The downloaded update did not match its SHA-256 checksum. It was discarded and nothing was installed.', 'checksum');
-      this.downloaded = { version: this.release.version, dmgPath, sumsPath, directory };
+      this.downloaded = { version: this.release.version, dmgPath, sumsPath, directory, expected };
       this.controller = null;
       return { version: this.release.version, size: (await fs.promises.stat(dmgPath)).size };
     } catch (error) {
@@ -388,6 +395,14 @@ class Updater {
     if (blocker) throw new UpdateError(blocker, 'not-installable');
     if (!this.downloaded) throw new UpdateError('Download the update before installing it.', 'no-download');
     this.progress({ phase: 'mount', message: 'Preparing the update…' });
+    if (this.platform === 'win32') {
+      const { dmgPath, expected } = this.downloaded;
+      if (await fileSha256(dmgPath) !== expected) throw new UpdateError('The installer checksum changed. Download it again.', 'checksum');
+      const child = this.spawnDetached(dmgPath, ['/SP-', '/SILENT', '/NORESTART', '/CANVASUPDATE=1', '/DIR=' + path.dirname(this.appBundle)]);
+      await new Promise((resolve, reject) => { child.once('spawn', resolve); child.once('error', reject); });
+      setTimeout(() => this.quit(), 250).unref?.();
+      return { installing: true };
+    }
     let mount = null;
     let staged = null;
     let old = null;

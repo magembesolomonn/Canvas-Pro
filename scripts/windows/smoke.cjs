@@ -25,6 +25,14 @@ async function exercise(testMode){
    function message(event){const data=JSON.parse(event.data);if(data.id!==id)return;ws.removeEventListener('message',message);if(data.result?.exceptionDetails||data.error)fail(Error(JSON.stringify(data)));else ok(data.result.result.value);}
    ws.addEventListener('message',message);ws.send(JSON.stringify({id,method:'Runtime.evaluate',params:{expression,awaitPromise:true,returnByValue:true}}));
   });
+  async function until(expression, description) {
+   for(let i=0;i<120;i++) {
+    if(await evaluate(expression))return;
+    await wait(250);
+   }
+   throw Error('Timed out waiting for '+description+' at '+await evaluate('location.href'));
+  }
+  await until("document.readyState==='complete' && typeof refresh==='function' && !!window.library",'library UI');
   if(testMode){
    const fixture=path.resolve(__dirname,'../../tests/fixtures/Portrait.png');
    await evaluate('api.importPaths('+JSON.stringify([fixture])+',null).then(()=>refresh())');
@@ -32,7 +40,11 @@ async function exercise(testMode){
   for(let i=0;i<40&&!await evaluate("!!document.querySelector('.card')");i++)await wait(250);
   assert.equal(await evaluate("api.appVersion ? api.appVersion() : api.version()"),pkg.version);
   assert.ok(await evaluate("!!document.querySelector('.card')"),'Imported asset missing');
-  assert.ok(await evaluate("(async()=>{const id=assets[0].id;select(id);openPreview();const img=document.querySelector('.raster-preview img');await img.decode();const ok=img.naturalWidth>0;closePreview();InfiniteCanvas.start();const wall=!!document.querySelector('.infinite-item');InfiniteCanvas.exit();return ok&&wall})()"));
+  await evaluate("select(assets[0].id);openPreview();true");
+  await until("document.querySelector('.raster-preview img')?.naturalWidth>0",'image preview');
+  await evaluate("closePreview();InfiniteCanvas.start();true");
+  await until("!!document.querySelector('.infinite-item')",'infinite canvas');
+  await evaluate("InfiniteCanvas.exit();true");
   assert.ok(await evaluate("(async()=>{const doc=await api.canvasCreate('Windows verification');await CanvasWorkspace.open(doc.id);CanvasWorkspace.add('text',{x:20,y:20});await CanvasWorkspace.flushAll();return !!CanvasWorkspace.doc;})()"));
   console.log('WINDOWS_INSTALLED_LIBRARY_PREVIEW_CANVAS_OK',testMode?'test profile':'normal restart');
  }finally{

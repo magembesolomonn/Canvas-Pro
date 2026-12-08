@@ -24,3 +24,9 @@ Root: HKCU; Subkey: "Software\Google\Chrome\NativeMessagingHosts\com.canvaspro.c
 Root: HKCU; Subkey: "Software\Microsoft\Edge\NativeMessagingHosts\com.canvaspro.capture"; ValueType: string; ValueData: "{app}\native-host.json"; Flags: uninsdeletekey
 [Run]
 Filename: "{app}\Canvas Pro.exe"; Description: "Open Canvas Pro"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\Canvas Pro.exe"; Flags: nowait skipifnotsilent; Check: IsCanvasUpdate
+[Code]
+function IsCanvasUpdate: Boolean;
+begin
+  Result := ExpandConstant('{param:CANVASUPDATE|0}') = '1';
+end;

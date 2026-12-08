@@ -713,7 +713,7 @@ app.whenReady().then(async () => {
   const updateProgress=value=>{if(win&&!win.isDestroyed())win.webContents.send('update-progress',value);};
   const getUpdater=()=>updater??=new Updater({
     currentVersion:require('../package.json').version,
-    appBundle:path.resolve(app.getPath('exe'),'../../..'),
+    appBundle:process.platform==='win32'?process.execPath:path.resolve(app.getPath('exe'),'../../..'),
     isPackaged: !process.defaultApp,
     fetchImpl:(url,options)=>net.fetch(url,options),
     onProgress:updateProgress,
