@@ -5,6 +5,11 @@ const os=require('node:os');
 const {spawn}=require('node:child_process');
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 async function verifyHelium(install) {
+  const {encodeFrame}=require('../../electron/framing.cjs');
+  const probe=require('node:child_process').spawnSync(path.join(install,'CanvasHost.exe'),[],{input:encodeFrame({version:1,op:'ping'}),timeout:16000});
+  assert.equal(probe.status,0,'Installed capture host ping failed: '+probe.error+' '+probe.stderr);
+  assert.equal(JSON.parse(probe.stdout.subarray(4)).ok,true);
+  console.log('WINDOWS_HOST_PING_OK');
   const extension=path.join(install,'resources','app','chrome-extension');
   const id=fs.readFileSync(path.join(extension,'extension-id.txt'),'utf8').trim();
   const profile=fs.mkdtempSync(path.join(os.tmpdir(),'helium-capture-'));
@@ -25,17 +30,20 @@ async function verifyHelium(install) {
       };});
       control.send(JSON.stringify({id:1,method:'Extensions.loadUnpacked',params:{path:extension}}));
       assert.equal((await loaded).id,id);
+      const opened=new Promise((ok,fail)=>{control.onmessage=event=>{const reply=JSON.parse(event.data);if(reply.id===2){if(reply.error)fail(Error(JSON.stringify(reply.error)));else ok();}};});
+      control.send(JSON.stringify({id:2,method:'Target.createTarget',params:{url:'chrome-extension://'+id+'/setup.html'}}));
+      await opened;
     }finally{control.close();}
     let page;
     for(let i=0;i<100&&!page;i++){
-      try{page=(await (await fetch('http://127.0.0.1:19238/json/list')).json()).find(p=>p.type==='service_worker' && p.url==='chrome-extension://'+id+'/worker.js');}catch{}
+      try{page=(await (await fetch('http://127.0.0.1:19238/json/list')).json()).find(p=>p.type==='page' && p.url==='chrome-extension://'+id+'/setup.html');}catch{}
       if(!page)await sleep(300);
     }
     assert.ok(page,'Helium did not load the installed extension');
     ws=new WebSocket(page.webSocketDebuggerUrl);
     await new Promise((resolve,reject)=>{ws.onopen=resolve;ws.onerror=reject;});
     const capture=async function(){
-      const send=data=>chrome.runtime.sendNativeMessage('com.canvaspro.capture',{version:1,...data});
+      const send=data=>new Promise((ok,fail)=>chrome.runtime.sendNativeMessage('com.canvaspro.capture',{version:1,...data},reply=>{if(chrome.runtime.lastError)fail(Error(chrome.runtime.lastError.message));else ok(reply);}));
       const ping=await send({op:'ping'});
       if(!ping.ok)throw Error(JSON.stringify(ping));
       const result=await send({op:'capture',items:[{kind:'bookmark',title:'Helium verification',pageUrl:'https://example.org/helium-verification'}]});

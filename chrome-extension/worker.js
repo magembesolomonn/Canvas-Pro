@@ -2,9 +2,9 @@ importScripts('capture-core.js','collection-filter.js','region.js','activity.js'
 const HOST='com.canvaspro.capture';
 function native(message){return new Promise((resolve,reject)=>chrome.runtime.sendNativeMessage(HOST,{version:1,...message},response=>{const error=chrome.runtime.lastError;if(error){
  const detail=error.message||'';
- const message=/not found|not registered/i.test(detail)?'Open the latest Canvas Pro from Applications once to register browser capture, then reload this extension.':
+ const message=/not found|not registered/i.test(detail)?'Install the latest Canvas Pro, open your library, then reload this extension.':
  /forbidden|access.*denied/i.test(detail)?'This browser blocked the Canvas Pro connection. Reload Canvas Pro Capture from its original folder.':
- 'The browser could not start the Canvas Pro connection. Open Canvas Pro from Applications and try again.';
+ 'The browser could not start the Canvas Pro connection. Open Canvas Pro and try again.';
  return reject(new Error(message));
 }if(!response?.ok)return reject(new Error(response?.error||'Canvas Pro did not respond.'));resolve(response);}));}
 async function badge(text,error=false){await chrome.action.setBadgeText({text});await chrome.action.setBadgeBackgroundColor({color:error?'#a24949':'#3478d5'});}
