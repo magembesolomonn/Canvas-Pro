@@ -20,6 +20,8 @@ jobs:
       - name: Install and test
         shell: pwsh
         run: ./scripts/windows/test-installed.ps1
+      - name: Verify installed Windows waveform extraction
+        run: node scripts/windows/test-media.cjs
       - name: Verify installed Windows OCR
         shell: pwsh
         run: ./scripts/windows/test-ocr.ps1

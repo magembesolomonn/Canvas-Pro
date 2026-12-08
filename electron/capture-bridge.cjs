@@ -108,7 +108,10 @@ class CaptureBridge {
    await fs.promises.rename(file,video);
    job.phase='importing';this.status(job);
    try{
-     await execute(path.join(__dirname,'../bin/media-tool'),['--join',video,audio,file],{signal,timeout:60000,maxBuffer:1024*1024});
+     const windows=process.platform==='win32';
+     const tool=windows?await this.videoDownloader.ensureFFmpeg(signal):path.join(__dirname,'../bin/media-tool');
+     const args=windows?['-nostdin','-protocol_whitelist','file,pipe','-i',video,'-protocol_whitelist','file,pipe','-i',audio,'-map','0:v:0','-map','1:a:0','-c','copy',file]:['--join',video,audio,file];
+     await execute(tool,args,{signal,timeout:60000,windowsHide:true,maxBuffer:1024*1024});
    }catch(error){throw new Error('Canvas Pro could not join the Instagram video and audio tracks.',{cause:error});}
  }
  async close(){

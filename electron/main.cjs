@@ -610,7 +610,9 @@ app.whenReady().then(async () => {
   ipcMain.handle('library-switch',(event,mode)=>{trusted(event);if(!['new','open'].includes(mode))throw Error('Invalid library action.');return changeLibrary(mode);});
   canvasStore=new CanvasStore(library);if(testMode)global.canvasTestStore=canvasStore;
   bookmarks=new Bookmarks({library,fetcher:testNetworkBypass?(url,options)=>net.fetch(url,options):previewFetch,onUpdate:(id,info)=>{if(win&&!win.isDestroyed())win.webContents.send('link-info-changed',{id,info});}});
-  mediaCache = new MediaCache(library,path.join(__dirname,'../bin/media-tool'));
+  videoDownloader=new YtDlp({root:app.getPath('userData'),fetcher:(url,options)=>net.fetch(url,options)});
+  const mediaOptions=process.platform==='win32'?{execute:require('./windows-media.cjs').mediaExecutor(videoDownloader)}:{};
+  mediaCache = new MediaCache(library,path.join(__dirname,'../bin/media-tool'),mediaOptions);
   importQueue=new ImportQueue({library,onChange:jobs=>{
     if(win&&!win.isDestroyed())win.webContents.send('import-state',jobs);
     const active=jobs.find(j=>['running','cancelling'].includes(j.state));
@@ -1140,7 +1142,6 @@ app.whenReady().then(async () => {
   });
   powerMonitor.on('resume',()=>{lastFullScan=Date.now();originalsWatch.scan();});
   const bridgeDirectory=(testMode||process.env.CANVAS_PROTOTYPE)?path.join(app.getPath('userData'),'Bridge'):path.join(app.getPath('appData'),'Canvas Pro/Bridge');
-  videoDownloader=new YtDlp({root:app.getPath('userData'),fetcher:(url,options)=>net.fetch(url,options)});
   captureBridge=new CaptureBridge({library,onReveal:async id=>{
     const target=ensureWindow();
     if(target.webContents.isLoading())await new Promise(resolve=>target.webContents.once('did-finish-load',resolve));
