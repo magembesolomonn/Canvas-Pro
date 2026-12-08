@@ -33,6 +33,7 @@ async function exercise(testMode){
    throw Error('Timed out waiting for '+description+' at '+await evaluate('location.href'));
   }
   await until("document.readyState==='complete' && typeof refresh==='function' && !!window.library",'library UI');
+  if(!testMode && process.env.CANVAS_HELIUM_EXE)await require('./test-helium.cjs').verifyHelium(install);
   if(testMode){
    const related=await evaluate(`(async()=>{
     const vector=async text=>(await SmartSearch.call('text',{text})).vector;

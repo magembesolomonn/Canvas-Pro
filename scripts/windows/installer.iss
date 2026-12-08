@@ -22,6 +22,8 @@ Source: "{#Runtime}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs cr
 Name: "{userprograms}\Canvas Pro"; Filename: "{app}\Canvas Pro.exe"; IconFilename: "{app}\CanvasPro.ico"
 [Registry]
 Root: HKCU; Subkey: "Software\Google\Chrome\NativeMessagingHosts\com.canvaspro.capture"; ValueType: string; ValueData: "{app}\native-host.json"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Chromium\NativeMessagingHosts\com.canvaspro.capture"; ValueType: string; ValueData: "{app}\native-host.json"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\imput\Helium\NativeMessagingHosts\com.canvaspro.capture"; ValueType: string; ValueData: "{app}\native-host.json"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Microsoft\Edge\NativeMessagingHosts\com.canvaspro.capture"; ValueType: string; ValueData: "{app}\native-host.json"; Flags: uninsdeletekey
 [Run]
 Filename: "{app}\Canvas Pro.exe"; Description: "Open Canvas Pro"; Flags: nowait postinstall skipifsilent

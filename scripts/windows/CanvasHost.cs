@@ -37,13 +37,7 @@ class CanvasHost {
             }
             if (args.Length == 5 && args[0] == "--bookmark-image")
                 return BookmarkImage.Save(args[1], args[2], int.Parse(args[3]), args[4]=="portrait");
-            string root = AppDomain.CurrentDomain.BaseDirectory;
-            var start = new ProcessStartInfo(Path.Combine(root, "Canvas Pro.exe"),
-                "\"" + Path.Combine(root, "resources", "app", "electron", "native-host.cjs") + "\"");
-            start.UseShellExecute = false;
-            start.CreateNoWindow = true;
-            start.EnvironmentVariables["ELECTRON_RUN_AS_NODE"] = "1";
-            using (var host = Process.Start(start)) { host.WaitForExit(); return host.ExitCode; }
+            return CaptureHost.Relay();
         } catch (Exception e) { Console.Error.WriteLine(e.Message); return 1; }
     }
 }

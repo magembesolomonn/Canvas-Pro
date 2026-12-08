@@ -17,6 +17,17 @@ jobs:
       - name: Build x64 installer
         shell: pwsh
         run: ./scripts/windows/build.ps1
+      - name: Prepare Helium for extension verification
+        shell: pwsh
+        run: |
+          $zip=Join-Path $env:RUNNER_TEMP 'helium.zip'
+          curl.exe --fail --location --retry 3 --output $zip 'https://github.com/imputnet/helium-windows/releases/download/0.22.7.1/helium_0.22.7.1_x64-windows.zip'
+          if ($LASTEXITCODE -or (Get-FileHash $zip).Hash -ne '3e78fd83315fd12c8e65ff6860eaf0af6e6e470ad045de15e79037f19145b449') { throw 'Helium checksum mismatch' }
+          $dir=Join-Path $env:RUNNER_TEMP 'helium-test'
+          Expand-Archive $zip $dir
+          $exe=Get-ChildItem $dir -Recurse -File | Where-Object { $_.Name -in 'chrome.exe','helium.exe' } | Select-Object -First 1
+          if (!$exe) { throw 'Helium executable missing' }
+          "CANVAS_HELIUM_EXE=$($exe.FullName)" >> $env:GITHUB_ENV
       - name: Install and test
         shell: pwsh
         run: ./scripts/windows/test-installed.ps1
