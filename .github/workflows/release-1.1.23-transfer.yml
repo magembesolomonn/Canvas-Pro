@@ -6,19 +6,6 @@ permissions:
   actions: read
   contents: write
 jobs:
-  windows:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: Canvas-Pro-windows-x64
-          run-id: 48290318652
-          github-token: ${{ github.token }}
-      - run: |
-          sha256sum Canvas-Pro-1.1.23-windows-x64.exe
-          gh release upload v1.1.23 Canvas-Pro-1.1.23-windows-x64.exe --repo "$GITHUB_REPOSITORY"
-        env:
-          GH_TOKEN: ${{ github.token }}
   mac:
     runs-on: macos-15
     steps:
@@ -29,7 +16,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - run: npm ci
+      - run: npm ci --ignore-scripts
+      - run: node node_modules/electron/install.js
+        env:
+          npm_config_arch: arm64
       - run: npm run build:mac
       - run: |
           openssl genpkey -algorithm ED25519 -out "$RUNNER_TEMP/temporary-package-key.pem"
