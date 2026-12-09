@@ -15,6 +15,29 @@ const documents=['doc','docx'].map(ext=>{
  return output;
 });
 const {unzipSync,zipSync,strToU8,strFromU8}=require('fflate');
+const coveredBook=path.join(folder,'Covered book.epub');
+fs.writeFileSync(coveredBook,zipSync({
+ 'META-INF/container.xml':strToU8('<container><rootfiles><rootfile full-path="OPS/book.opf"/></rootfiles></container>'),
+ 'OPS/book.opf':strToU8('<package><manifest><item id="cover" href="cover.png" properties="cover-image"/></manifest></package>'),
+ 'OPS/cover.png':fs.readFileSync(path.join(__dirname,'fixtures/Square.png'))
+}));
+await run(`api.importPaths(${JSON.stringify([coveredBook])},null).then(()=>refresh())`);
+for(const name of ['Covered book.epub','Native-preview.psd']){
+ assert.ok(await run(`(async()=>{const asset=assets.find(a=>a.name===${JSON.stringify(name)});const image=new Image();image.src='asset://thumb/'+asset.id;await image.decode();return image.naturalWidth>0;})()`),name+' gallery artwork');
+}
+const ns='http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+for(const [ext,entries,expected] of [
+ ['xlsx',{'xl/workbook.xml':'<workbook xmlns:r="'+ns+'"><sheets><sheet name="Budget" r:id="sheet"/></sheets></workbook>','xl/_rels/workbook.xml.rels':'<Relationships><Relationship Id="sheet" Target="worksheets/sheet1.xml"/></Relationships>','xl/worksheets/sheet1.xml':'<worksheet><row><c r="A1" t="inlineStr"><is><t>Quarterly budget</t></is></c><c r="B1"><v>75</v></c></row></worksheet>'},'Quarterly budget'],
+ ['pptx',{'ppt/presentation.xml':'<presentation xmlns:r="'+ns+'"><sldIdLst><sldId r:id="slide"/></sldIdLst></presentation>','ppt/_rels/presentation.xml.rels':'<Relationships><Relationship Id="slide" Target="slides/slide1.xml"/></Relationships>','ppt/slides/slide1.xml':'<slide><p><r><t>Presentation content</t></r></p></slide>'},'Presentation content']
+]) {
+ const file=path.join(folder,'Office preview.'+ext);
+ fs.writeFileSync(file,zipSync(Object.fromEntries(Object.entries(entries).map(([key,value])=>[key,strToU8(value)]))));
+ await run(`api.importPaths(${JSON.stringify([file])},null).then(()=>refresh())`);
+ assert.ok(await run(`(async()=>{const asset=assets.find(a=>a.ext==='${ext}');select(asset.id);openPreview();
+  for(let i=0;i<100;i++){if(document.querySelector('.document-reader')?.textContent.includes('${expected}'))return true;await new Promise(r=>setTimeout(r,40));}return false;})()`),ext+' reader');
+ await run('closePreview()');
+}
+console.log('OFFICE_PREVIEWS_OK');
 const parts=unzipSync(fs.readFileSync(documents[1]));
 const appendXml=(file,end,extra)=>{parts[file]=strToU8(strFromU8(parts[file]).replace(end,extra+end));};
 appendXml('word/document.xml','</w:body>','<w:tbl><w:tr><w:tc><w:p><w:r><w:t>Table cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p><w:r><w:pict><v:shape><v:imagedata r:id="fixtureImage"/></v:shape></w:pict></w:r></w:p>');

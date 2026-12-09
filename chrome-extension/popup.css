@@ -249,8 +249,11 @@ body.popup {
   padding-top: 6px;
   border-top: 1px solid var(--line);
 }
+.capture-group {
+  margin-top: 8px;
+}
 .section-label {
-  margin: 0 2px 8px;
+  margin: 4px 8px;
   color: var(--muted);
   font-size: 10px;
   font-weight: 600;
@@ -609,6 +612,3 @@ body.popup {
     transition: none;
   }
 }
-
-.capture-list summary {padding:10px 12px;font-weight:600;cursor:pointer}
-.capture-list details .capture-item {width:100%}

@@ -882,7 +882,26 @@ function renderPreview(){previewPlayer?.dispose();previewPlayer=null;const a=cur
 if(['doc','docx','rtf','odt'].includes(a.ext)){
  previewPlayer=mountWordReader(a);
  content.append(previewPlayer.element);
-}else if(['aep','aepx','aet','aetx','xlsx','xls','pptx','ppt','pages','numbers','key'].includes(a.ext)){
+}else if(['xlsx','pptx'].includes(a.ext)){
+ previewPlayer=mountOfficeReader(a);
+ content.append(previewPlayer.element);
+}else if(a.ext==='ai'||api.platform==='win32'&&['xls','ppt'].includes(a.ext)){
+ const viewer=el('div','document-viewer');
+ viewer.append(documentActions(a));
+ const status=el('p','','Preparing preview…');
+ const frame=el('iframe','document-pdf');frame.title=a.name;
+ const controller=new AbortController();
+ let url;
+ previewPlayer={dispose(){controller.abort();if(url)URL.revokeObjectURL(url);}};
+ viewer.append(status);
+ content.append(viewer);
+ fetch('asset://document-pdf/'+a.id,{signal:controller.signal}).then(async response=>{
+  if(!response.ok)throw Error('Preview unavailable');
+  if(a.ext==='ai'){await response.body?.cancel();frame.src='asset://document-pdf/'+a.id;}
+  else{const blob=await response.blob();if(controller.signal.aborted)return;url=URL.createObjectURL(blob);frame.src=url;}
+  if(!controller.signal.aborted)status.replaceWith(frame);
+ }).catch(()=>{if(!controller.signal.aborted)status.textContent='Preview unavailable. Open the original to view this file.';});
+}else if(['aep','aepx','aet','aetx','xls','ppt','pages','numbers','key'].includes(a.ext)){
  const viewer=el('div','document-viewer');
  viewer.append(documentActions(a));
  const image=el('img','project-preview');

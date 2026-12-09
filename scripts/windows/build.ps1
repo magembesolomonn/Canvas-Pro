@@ -15,6 +15,11 @@ if (!(Test-Path $zip)) {
 }
 if ((Get-FileHash $zip).Hash -ne '7c342aee45d5b4ccafe5dfe9037028796b082735a576e21e2b4e2d8422ebb727') { throw 'Unexpected Electron runtime checksum.' }
 Expand-Archive $zip $runtime
+node scripts/bundle-downloader.cjs (Join-Path $runtime resources)
+if ($LASTEXITCODE) { throw 'Downloader bundling failed.' }
+node scripts/build-document-artwork.cjs (Join-Path $runtime resources)
+if ($LASTEXITCODE) { throw 'Document artwork bundling failed.' }
+Copy-Item node_modules/ag-psd/LICENSE "$runtime/resources/ag-psd-LICENSE"
 Copy-Item assets/CanvasPro.ico $runtime
 Rename-Item "$runtime/electron.exe" 'Canvas Pro.exe'
 Remove-Item "$runtime/resources/default_app.asar"

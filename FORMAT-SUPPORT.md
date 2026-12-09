@@ -4,12 +4,15 @@ All file types can be imported, tagged, collected, exported and stored without c
 
 | Format | Preview implementation and limits |
 | --- | --- |
-| Word (DOCX, DOC), RTF, ODT | Scrollable document reader for paragraphs, tables, embedded raster images, headers, footers and notes. macOS converts DOC, RTF and ODT for reading. Use Quick Look or Open original for exact pagination, charts, embedded objects or protected files. |
-| After Effects (AEP, AEPX, AET, AETX) | Shows the macOS preview when available. Open original uses the associated application. Composition playback and linked footage require After Effects. |
-| Excel, PowerPoint, Pages, Numbers, Keynote | System preview when available, with Quick Look and Open original. |
+| Word (DOCX, DOC), RTF, ODT | Scrollable document reader for paragraphs, tables, embedded raster images, headers, footers and notes. macOS converts DOC, RTF and ODT for reading. Windows downloads its converter on first use and prepares these formats locally. Use Quick Look or Open original for exact pagination, charts, embedded objects or protected files. |
+| After Effects (AEP, AEPX, AET, AETX) | Shows a system thumbnail when available on macOS or Windows. Open original uses the associated application. Composition playback and linked footage require After Effects. |
+| Excel (XLSX), PowerPoint (PPTX) | In-app worksheet values and slide text. Use the original for exact formatting, charts, animations and embedded objects. Embedded package thumbnails appear in the gallery when present. |
+| Excel (XLS), PowerPoint (PPT) | Windows converts to PDF for in-app preview. macOS uses Quick Look when a preview provider is available. |
+| Illustrator (AI) | PDF-compatible files open in the in-app PDF viewer. Files without a PDF representation require Illustrator or another compatible application. |
+| Pages, Numbers, Keynote | System preview when available, with Quick Look or Windows preview and Open original. |
 | PDF | In-app PDF viewer with page navigation. |
 | WAV, Ogg, Opus, MP3, M4A, AAC, FLAC, AIFF | In-app audio player. Playback depends on the codec inside the file. WAV and Ogg Opus playback verified. |
-| PSD / PSB | In-app flattened image preview using macOS, up to 1800 px; no layer editing. PSD fixture verified. |
+| PSD / PSB | Saved Photoshop composite in the gallery and zoomable preview on both platforms. Large or unsupported composites fall back to the system preview when available. |
 | JPEG, JFIF, JPE, PNG, GIF, WebP, AVIF | In-app image viewer with zoom. JPEG, GIF, WebP and AVIF decoding verified with image fixtures. |
 | JPEG XL (`jxl`, `jpegxl`) | macOS ImageIO / native image preview; depends on macOS decoder availability. |
 | EPS | Bundled Ghostscript WebAssembly rasterizer in a disposable worker, with a 15-second decoding limit. No external application required. |
@@ -17,7 +20,7 @@ All file types can be imported, tagged, collected, exported and stored without c
 | H.265 / HEVC | Video playback in a supported container such as MP4 or MOV, subject to the Mac's hardware/OS decoder. Raw `.h265` / `.hevc` streams may need conversion to MP4. |
 | GIFV, 3GP | Video player; GIFV must contain actual playable video bytes, not an HTML redirect page. Codec support depends on Chromium/macOS. |
 | SWF | Bundled Ruffle engine, loaded on demand. Compatibility depends on Ruffle's Flash feature support. External scripts, URLs and networking are restricted. |
-| EPUB | Built-in offline chapter reader. Reflowable text and embedded raster images; no DRM, scripts or fixed-layout fidelity guarantee. |
+| EPUB | Built-in offline chapter reader with gallery cover art when the EPUB declares a raster cover. Reflowable text and embedded raster images; no DRM, scripts or fixed-layout fidelity guarantee. |
 | HTML / MHTML | Static, sanitized offline content reader. Scripts and remote content are disabled. HTML folder sidecar resources aren't copied automatically. MHTML extracts embedded raster images and the first HTML body. |
 | 3DS, 3MF, DAE, PLY, STL, GLB | Interactive local 3D preview: orbit, pan and zoom. Geometry/material support depends on the loader; external sidecar textures aren't loaded. GLB with unsupported compression extensions may need re-exporting. |
 | IFC | Interactive geometry preview using bundled web-ifc. Not a BIM property editor. |

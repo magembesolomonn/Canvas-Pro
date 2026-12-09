@@ -45,7 +45,7 @@ async function exercise(testMode){
    })()`);
    assert.ok(related,'Bundled offline text model failed semantic comparison');
    const fixture=path.resolve(__dirname,'../../tests/fixtures/Portrait.png');
-   await evaluate('api.importPaths('+JSON.stringify([fixture])+',null).then(()=>refresh())');
+   await evaluate('api.importPaths('+JSON.stringify([fixture,path.join(path.dirname(fixture),'Native-preview.psd'),path.join(path.dirname(fixture),'Preview.epub')])+',null).then(()=>refresh())');
   }
   for(let i=0;i<40&&!await evaluate("!!document.querySelector('.card')");i++)await wait(250);
   assert.equal(await evaluate("api.appVersion ? api.appVersion() : api.version()"),pkg.version);
@@ -55,6 +55,11 @@ async function exercise(testMode){
   await evaluate("closePreview();InfiniteCanvas.start();true");
   await until("!!document.querySelector('.infinite-item')",'infinite canvas');
   await evaluate("InfiniteCanvas.exit();true");
+  await evaluate("select(assets.find(asset=>asset.ext==='psd').id);openPreview();true");
+  await until("document.querySelector('.raster-preview img')?.naturalWidth===64",'decoded PSD composite');
+  await evaluate("closePreview();select(assets.find(asset=>asset.ext==='epub').id);openPreview();true");
+  await until("!!document.querySelector('.document-reader')",'EPUB contents');
+  await evaluate("closePreview();true");
   assert.ok(await evaluate("(async()=>{const doc=await api.canvasCreate('Windows verification');await CanvasWorkspace.open(doc.id);CanvasWorkspace.add('text',{x:20,y:20});await CanvasWorkspace.flushAll();return !!CanvasWorkspace.doc;})()"));
   console.log('WINDOWS_INSTALLED_LIBRARY_PREVIEW_CANVAS_OK',testMode?'test profile':'normal restart');
  }finally{

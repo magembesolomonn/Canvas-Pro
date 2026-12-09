@@ -14,6 +14,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - run: npm ci --ignore-scripts
       - name: Build x64 installer
         shell: pwsh
         run: ./scripts/windows/build.ps1

@@ -1,6 +1,6 @@
 const fs=require('node:fs'),path=require('node:path'),zlib=require('node:zlib'),crypto=require('node:crypto'),{spawn,execFile}=require('node:child_process'),{pipeline}=require('node:stream/promises'),{Readable,Transform}=require('node:stream');
 
-const YTDLP_VERSION='2026.10.26';
+const {version:YTDLP_VERSION}=require('./yt-dlp-release.json');
 const windows=process.platform==='win32';
 const YTDLP=windows?'yt-dlp.exe':'yt-dlp_macos';
 const YTDLP_URL=`https://github.com/yt-dlp/yt-dlp/releases/download/${YTDLP_VERSION}/${YTDLP}`;
@@ -99,12 +99,15 @@ class YtDlp {
   constructor({root,fetcher}={}){
     this.root=root; this.fetcher=fetcher||globalThis.fetch;
     this.dir=path.join(root||require('node:os').tmpdir(),'tools');
-    this.bin=path.join(this.dir,windows?'yt-dlp.exe':'yt-dlp');
+    const executable=windows?'yt-dlp.exe':'yt-dlp';
+    this.bundled=process.resourcesPath && path.join(process.resourcesPath,'video-downloader',executable);
+    this.bin=path.join(this.dir,executable);
     this.ffmpeg=path.join(this.dir,windows?'ffmpeg.exe':'ffmpeg');
     this.installing=null; this.installingFFmpeg=null;
     this.jsRuntime=findJSRuntime();
   }
   async ensure(signal){
+    if(this.bundled && fs.existsSync(this.bundled))return this.bundled;
     try{
       await fs.promises.access(this.bin,fs.constants.X_OK);
       if(await verified(this.bin,YTDLP_SHA256,YTDLP_SIZE))return this.bin;

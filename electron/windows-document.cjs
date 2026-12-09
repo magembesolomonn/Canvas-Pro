@@ -54,14 +54,14 @@ async function prepare(root) {
   } finally { await fs.rm(stage,{recursive:true,force:true}); }
 }
 
-async function convert(file, userData) {
+async function convert(file, userData, format = 'docx') {
   installing ??= prepare(path.join(userData,'Document Converter')).finally(()=>{installing=null;});
   const exe = await installing;
   const dir = await fs.mkdtemp(path.join(os.tmpdir(),'canvas-document-'));
   try {
     const profile = pathToFileURL(path.join(dir,'profile')).href;
-    await run(exe,['-env:UserInstallation='+profile,'--headless','--norestore','--convert-to','docx','--outdir',dir,file],{timeout:60000,windowsHide:true});
-    const output = path.join(dir,path.parse(file).name+'.docx');
+    await run(exe,['-env:UserInstallation='+profile,'--headless','--norestore','--convert-to',format,'--outdir',dir,file],{timeout:60000,windowsHide:true});
+    const output = path.join(dir,path.parse(file).name+'.'+format);
     if ((await fs.stat(output)).size>32*1024*1024) throw Error('Converted document exceeds the reader limit.');
     return await fs.readFile(output);
   } finally { await fs.rm(dir,{recursive:true,force:true}); }

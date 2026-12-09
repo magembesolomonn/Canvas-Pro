@@ -196,6 +196,18 @@ async function rememberImportDimensions(ids){
     }catch{  }
   }
 }
+function documentArtwork(file, extension) {
+  const { Worker } = require('node:worker_threads');
+  const source = process.defaultApp ? path.join(__dirname,'document-artwork.cjs') : path.join(process.resourcesPath,'document-artwork.cjs');
+  return new Promise(resolve=>{
+    const worker = new Worker(source,{workerData:{file,extension},resourceLimits:{maxOldGenerationSizeMb:128}});
+    const timer = setTimeout(()=>{worker.terminate();resolve(null);},12000);
+    worker.once('message',resolve);
+    worker.once('error',()=>resolve(null));
+    worker.once('exit',()=>{clearTimeout(timer);resolve(null);});
+  });
+}
+
 async function thumbnail(id,full=false,gallery=false,detail=null) {
   if(library.deleting.has(id))return null;
   const {ext}=library.asset(id);
@@ -235,6 +247,19 @@ async function thumbnail(id,full=false,gallery=false,detail=null) {
     }
     const file=library.file(id);
     try {
+      if(/^(psd|psb|epub|docx|xlsx|pptx)$/.test(ext)){
+        const artwork=await documentArtwork(file,ext);
+        if(artwork){
+          const image=artwork.bitmap
+            ? nativeImage.createFromBitmap(Buffer.from(artwork.bitmap.buffer),{width:artwork.width,height:artwork.height})
+            : nativeImage.createFromBuffer(Buffer.from(artwork));
+          if(!image.isEmpty()){
+            const {width,height}=image.getSize(), scale=Math.min(1,(detail||(full?1800:600))/Math.max(width,height));
+            const preview=scale<1?image.resize({width:Math.max(1,Math.round(width*scale)),height:Math.max(1,Math.round(height*scale))}):image;
+            if(!library.deleting.has(id)){await fs.promises.writeFile(target,preview.toPNG());return target;}
+          }
+        }
+      }
       if(['mp3','m4a','wav','aac','flac','aiff','ogg','mp4','mov','m4v','webm','ogv','mkv','avi','gifv','3gp','3g2','h265','hevc','aif','oga','opus','alac'].includes(ext)) {
         const info=await mediaCache.get(id);
         if(info.artwork)return prefix+'.art.jpg';if(info.poster)return prefix+'.poster.jpg';
@@ -696,6 +721,26 @@ app.whenReady().then(async () => {
         const base=path.join(library.root,'thumbnails',id);
         const file=compactThumbnailPath(base);
         return file?await fileResponse(file,request):new Response(null,{status:404});
+      }
+      if(u.hostname==='document-pdf'){
+        const {ext,size}=library.asset(id);
+        const file=library.file(id);
+        if(ext==='ai'){
+          const handle=await fs.promises.open(file);
+          try{
+            const header=Buffer.alloc(5);
+            await handle.read(header);
+            if(header.toString()!=='%PDF-')return new Response(null,{status:415});
+          }finally{await handle.close();}
+          const response=await fileResponse(file,request);
+          response.headers.set('Content-Type','application/pdf');
+          return response;
+        }
+        if(process.platform==='win32'&&['xls','ppt'].includes(ext)&&size<=100*1024*1024){
+          const pdf=await require('./windows-document.cjs').convert(file,app.getPath('userData'),'pdf');
+          return new Response(pdf,{headers:{'Content-Type':'application/pdf'}});
+        }
+        return new Response(null,{status:415});
       }
       if(u.hostname==='image-detail'){
         const size=Number(u.searchParams.get('size'));
