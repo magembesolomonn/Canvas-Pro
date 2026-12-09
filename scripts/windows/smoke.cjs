@@ -1,5 +1,5 @@
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),assert=require('node:assert/strict');
-const {spawn}=require('node:child_process');
+const {spawn,execFileSync}=require('node:child_process');
 const install=process.argv[2],profile=fs.mkdtempSync(path.join(os.tmpdir(),'canvas-smoke-'));
 const pkg=require('../../package.json');
 const exe=path.join(install,'Canvas Pro.exe');
@@ -35,6 +35,17 @@ async function exercise(testMode){
   await until("document.readyState==='complete' && typeof refresh==='function' && !!window.library",'library UI');
   if(!testMode && process.env.CANVAS_HELIUM_EXE)await require('./test-helium.cjs').verifyHelium(install);
   if(testMode){
+   const videoURL='https://youtu.be/canvas-test';
+   execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',"Set-Clipboard -Value '"+videoURL+"'"]);
+   const bookmark=await evaluate(`(async()=>{
+    const result=await api.paste(null);
+    return (await api.captureAssets(result.ids))[0];
+   })()`);
+   assert.equal(bookmark.url,videoURL,'Pasted YouTube bookmark lost its URL');
+   await evaluate("refresh()");
+   await evaluate('handleContextAction('+JSON.stringify({action:'visual-search',ids:[bookmark.id]})+')');
+   assert.equal(await evaluate("document.querySelector('.visual-search .vs-results [role=status]').textContent"),'Choose an image to search.');
+   await evaluate("document.querySelector('.visual-search').close()");
    const related=await evaluate(`(async()=>{
     const vector=async text=>(await SmartSearch.call('text',{text})).vector;
     const a=await vector('a photograph of a cat');

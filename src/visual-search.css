@@ -1,0 +1,36 @@
+.visual-search,.vs-detail{background:var(--window-surface);color:var(--text);border:1px solid var(--line-field);border-radius:14px;padding:0}
+.visual-search{width:min(1040px,94vw);height:min(720px,88vh);margin:auto}
+.visual-search::backdrop,.vs-detail::backdrop{background:rgb(0 0 0 / .45)}
+.visual-search header,.vs-tools{display:flex;align-items:center;gap:8px;padding:12px 18px}
+.visual-search header{justify-content:space-between;height:52px;box-sizing:border-box;border-bottom:1px solid var(--line-field)}
+.visual-search button{color:inherit;background:var(--window-surface);border:1px solid var(--line-field);border-radius:7px;padding:5px 9px;cursor:pointer}
+.vs-panes{display:grid;grid-template-columns:56px minmax(144px,27%) minmax(0,1fr);height:calc(100% - 52px)}
+.vs-source,.vs-results{padding:20px;min-width:0;overflow:auto}
+.vs-source{border-right:1px solid var(--line-field);text-align:center}
+.vs-source small{display:block;margin:10px 0}
+.vs-frame{position:relative;width:fit-content;max-width:100%;margin:auto}
+.vs-frame img{display:block;max-width:100%;max-height:48vh;cursor:crosshair;touch-action:none}
+.vs-region{position:absolute;border:2px solid white;outline:1px solid black;pointer-events:none;box-sizing:border-box}
+.visual-search [hidden]{display:none}
+.vs-results p:empty{display:none}
+.vs-grid article{position:relative}
+.vs-grid article>button{display:block;width:100%;overflow:hidden;padding:0;border:0}
+.vs-grid img{display:block;width:100%;height:auto}
+.vs-actions{position:absolute;top:8px;right:8px;display:flex;opacity:0}
+.vs-grid article:hover .vs-actions,.vs-grid article:focus-within .vs-actions{opacity:1}
+.vs-detail{margin:auto;text-align:center;width:min(840px,90vw);padding:16px}
+.vs-detail img{width:100%;height:min(62vh,680px);object-fit:contain}
+.vs-tools{justify-content:center}
+.vs-rail{overflow:auto;border-right:1px solid var(--line-field);padding:12px 6px;display:flex;flex-direction:column;gap:8px}
+.visual-search .vs-rail button{width:40px;height:40px;padding:2px;border:0;flex:none;background:transparent}
+.vs-rail img{width:100%;height:100%;object-fit:cover;border-radius:5px}
+.vs-rail button[aria-current=true]{outline:2px solid var(--accent,currentColor);outline-offset:-1px}
+.vs-frame{overflow:hidden;border-radius:6px}
+.vs-region{box-shadow:0 0 0 100vmax rgb(0 0 0 / .5)}
+.vs-name{display:block;margin-top:12px;overflow-wrap:anywhere;font-size:13px}
+.vs-source small{color:var(--muted);font-size:12px}
+.vs-grid{display:block;columns:160px;column-gap:12px}
+.vs-grid article{break-inside:avoid;margin-bottom:12px}
+.vs-actions{background:var(--window-surface);border-radius:7px;overflow:hidden}
+.vs-actions button{border:0;border-radius:0;min-height:28px}
+.visual-search .vs-actions button+button{border-left:1px solid var(--line-field)}

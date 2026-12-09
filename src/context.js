@@ -12,6 +12,7 @@ async function handleContextAction(command){
  case 'choose-icon':await WorkbenchUI.pickIcon(command.key);break;
  case 'show-file-names':setShowFileNames(command.value);break;
  case 'show-dimensions':setShowDimensions(command.value);break;
+ case 'visual-search':VisualSearch.open(ids);break;
  case 'similar':await WorkbenchUI.similar(ids[0]);break;
  case 'canvas-rename':CanvasWorkspace.rename(command.boardId);break;
  case 'canvas-delete':await CanvasWorkspace.removeBoard(command.boardId);break;

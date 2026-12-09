@@ -39,6 +39,8 @@ async function client(url){const socket=new WebSocket(url);await new Promise((re
  assert.equal(revealedId,bookmark.results[0].id);
 
  const image=await c.evaluate(`captureContext({menuItemId:'image',srcUrl:${JSON.stringify(base+'/image.png')},frameId:0},${JSON.stringify(tab)})`);console.log('EXTENSION_IMAGE',JSON.stringify(image));
+ assert.ok(page,'Fixture page is available');
+ const activity=await page.evaluate(`(()=>{const root=document.querySelector('[data-canvas-capture-activity]')?.shadowRoot;return {rows:root?.querySelectorAll('.toast').length,text:root?.textContent};})()`);assert.ok(activity.rows>=1,'The capture toast did not appear on the page.');assert.match(activity.text,/saved/);console.log('EXTENSION_RIGHT_ACTIVITY',activity.rows);const activityShot=await page.call('Page.captureScreenshot');fs.writeFileSync('/private/tmp/canvas-pro-capture-activity.png',Buffer.from(activityShot.data,'base64'));await poll(()=>page.evaluate(`!document.querySelector('[data-canvas-capture-activity]')`),5000);console.log('EXTENSION_ACTIVITY_AUTO_DISMISS',true);
  if(videoFile){const video=await c.evaluate(`captureContext({menuItemId:'video',srcUrl:${JSON.stringify(base+'/video.mp4')},frameId:0},${JSON.stringify(tab)})`);console.log('EXTENSION_VIDEO',JSON.stringify(video));const saved=lib.list().find(a=>a.ext==='mp4');if(!saved||saved.captureMetadata.author!=='Capture test artist')throw new Error('Video metadata did not reach the library.');}
  const streamTarget=await c.call('Target.createTarget',{url:base+'/stream'});
  const streamInfo=await poll(async()=>(await targets()).find(t=>t.id===streamTarget.targetId));
@@ -52,8 +54,6 @@ async function client(url){const socket=new WebSocket(url);await new Promise((re
  assert.ok(streamAsset,'Resolved streaming video missing from library.');
  assert.equal(streamAsset.ext,'mp4');
  console.log('EXTENSION_BLOB_VIDEO_RESOLVED',JSON.stringify({ext:streamAsset.ext,bytes:streamAsset.size,mediaUrl:streamAsset.captureMetadata.mediaUrl}));
- assert.ok(page,'Fixture page is available');
- const activity=await page.evaluate(`(()=>{const root=document.querySelector('[data-canvas-capture-activity]')?.shadowRoot;return {rows:root?.querySelectorAll('.toast').length,text:root?.textContent};})()`);assert.ok(activity.rows>=1,'The capture toast did not appear on the page.');assert.match(activity.text,/saved/);console.log('EXTENSION_RIGHT_ACTIVITY',activity.rows);const activityShot=await page.call('Page.captureScreenshot');fs.writeFileSync('/private/tmp/canvas-pro-capture-activity.png',Buffer.from(activityShot.data,'base64'));await poll(()=>page.evaluate(`!document.querySelector('[data-canvas-capture-activity]')`),5000);console.log('EXTENSION_ACTIVITY_AUTO_DISMISS',true);
  await c.evaluate(`(async()=>{await chrome.storage.session.set({['media-watch:'+${tab.id}]:{expires:Date.now()+60000,items:[]}});await rehydrateWatchedTabs();})()`);
  await page.evaluate(`fetch('/opaque-media').then(r=>r.arrayBuffer()).then(()=>true)`);
  await poll(()=>c.evaluate(`chrome.storage.session.get('media-watch:'+${tab.id}).then(r=>r['media-watch:'+${tab.id}]?.items.some(i=>i.mediaUrl.endsWith('/opaque-media')))`));

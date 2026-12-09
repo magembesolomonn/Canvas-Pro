@@ -12,6 +12,7 @@ const { fileResponse } = require('./file-response.cjs');
 const { clipboardData } = require('./clipboard-data.cjs');
 const crypto=require('node:crypto');
 const {CanvasStore,normalize:normalizeCanvasItem}=require('./canvas-store.cjs');
+const pinterest=require('./pinterest-search.cjs');
 const {publicFetch}=require('./public-fetch.cjs');
 const {previewFetch}=require('./browser-fetch.cjs');
 const {Bookmarks,webURL}=require('./bookmarks.cjs');
@@ -714,6 +715,16 @@ app.whenReady().then(async () => {
     try {
       const u = new URL(request.url);
       if(u.hostname==='ai'){const relative=decodeURIComponent(u.pathname);const file=localModel.file(relative)||windowsTextModel?.file(relative);return file?await fileResponse(file,request):new Response('',{status:404});}
+      if(u.hostname==='pinterest-image'){
+        const pin=pinterest.get(u.pathname.slice(1));
+        if(!pin)return new Response(null,{status:404});
+        const response=await publicFetch(u.searchParams.has('detail')?pin.original:pin.thumb,{signal:request.signal});
+        if(!response.ok||!/^image\/(jpeg|png|gif|avif|webp)(;|$)/i.test(response.headers.get('content-type')||'')){
+          await response.body?.cancel();
+          return new Response(null,{status:415});
+        }
+        return new Response(response.body,{headers:{'Content-Type':response.headers.get('content-type'),'Cache-Control':'private, max-age=3600'}});
+      }
       const id = u.pathname.slice(1);
       if (!/^[a-f0-9-]{36}$/.test(id)) return new Response('', { status: 400 });
       if(u.hostname==='thumb'&&u.searchParams.has('cached')){
@@ -1037,6 +1048,25 @@ app.whenReady().then(async () => {
     const r = await dialog.showOpenDialog(win, { properties: directory ? ['openDirectory', 'multiSelections'] : ['openFile', 'multiSelections'] });
     return r.canceled ? null : importPaths(r.filePaths, folder);
   });
+  ipcMain.handle('pinterest-search',async(event,action,value)=>{
+    trusted(event);
+    if(action==='search'){
+      const rows=await pinterest.search(value);
+      const exists=library.db.prepare('SELECT 1 FROM assets WHERE url=? AND trash=0 LIMIT 1');
+      return rows.filter(row=>!exists.get(pinterest.get(row.id).page));
+    }
+    const pin=pinterest.get(value);
+    if(action!=='save'||!pin)throw Error('Search again to import this result.');
+    const download=await downloadMediaToTemp(pin.original,pin.page,pin.name,'image');
+    try{
+      const result=await importPaths([download.file],null);
+      if(result.imported)for(const id of result.ids){
+        library.update(id,{url:pin.page});
+        library.setCaptureMetadata(id,{kind:'image',mediaUrl:pin.original,pageUrl:pin.page,sourceUrl:pin.source,title:pin.name});
+      }
+      return result;
+    }finally{await fs.promises.rm(download.tempDir,{recursive:true,force:true});}
+  });
   ipcMain.handle('import-url',(event,url,folder)=>{trusted(event);return importURL(url,folder);});
   ipcMain.handle('import-paths', (event, paths, folder) => {
     trusted(event);
@@ -1100,6 +1130,8 @@ app.whenReady().then(async () => {
   ipcMain.handle('open-link', (event,id) => {trusted(event);const url=new URL(library.asset(id).url);if(['http:','https:'].includes(url.protocol))return shell.openExternal(url.href);});
   ipcMain.handle('paste', async (event, folder) => {
     trusted(event);
+    const pasted=(await clipboard.readText()).trim();
+    if(/^https?:\/\/(?:[a-z0-9-]+\.)*(?:youtube\.com|youtu\.be)(?=[/?#]|$)[^\s]*$/i.test(pasted))return bookmarks.save(pasted,folder);
     if (process.platform === 'darwin') {
       const script = `ObjC.import('AppKit'); const p = $.NSPasteboard.generalPasteboard; const a = p.propertyListForType('NSFilenamesPboardType'); a ? JSON.stringify(ObjC.deepUnwrap(a)) : '[]';`;
       try {const {stdout}=await run('/usr/bin/osascript',['-l','JavaScript','-e',script]);const paths=JSON.parse(stdout.trim()||'[]');if(paths.length)return importPaths(paths,folder);} catch { }
@@ -1141,7 +1173,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('copy-path', async (event, id) => {
     trusted(event);
     const file = library.file(id);
-    clipboard.writeText(file);
+    await clipboard.writeText(file);
     return file;
   });
   ipcMain.handle('quick-look', async (event, id) => {

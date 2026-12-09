@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld('library', {
   onViewZoom:fn=>on('view-zoom',fn),
   canvasExport:data=>ipcRenderer.invoke('canvas-export',data),
   onHistoryCommand:fn=>on('history-command',fn),
+  pinterest:(action,value)=>ipcRenderer.invoke('pinterest-search',action,value),
   workbench:(op,data)=>ipcRenderer.invoke('workbench',op,data),
   canvasMenu:id=>ipcRenderer.invoke('canvas-menu',id),
   canvasCreate:name=>ipcRenderer.invoke('canvas-create',name),

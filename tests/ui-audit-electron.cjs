@@ -32,6 +32,11 @@ require('../electron/main.cjs');
  };
  await win.setSize(1400,900);
  await run('refresh()');
+ await run(`handleContextAction({action:'visual-search',ids:${JSON.stringify(Object.values(ids))}})`);
+ assert.equal(await run("document.querySelectorAll('.vs-rail button').length"),3);
+ assert.equal(await run("document.querySelector('.vs-rail [aria-current=true]').title"),'Landscape.png');
+ await run("document.querySelector('.visual-search').close()");
+
 
  const spacing=JSON.parse(await run(`(()=>{
   const sidebar=$('.sidebar').getBoundingClientRect();
@@ -241,6 +246,21 @@ require('../electron/main.cjs');
  assert.ok(zoom.to>zoom.from);
  assert.equal(zoom.animated,!zoom.reduced);
  console.log('DISPLAY_AND_ZOOM_OK');
+ const {clipboard}=require('electron');
+ const writeText=clipboard.writeText;
+ try{
+  clipboard.writeText=async()=>{throw Error('Clipboard busy');};
+  await assert.rejects(run('api.copyPath('+JSON.stringify(ids['Landscape.png'])+')'),/Clipboard busy/);
+ }finally{clipboard.writeText=writeText;}
+ const readText=clipboard.readText;
+ try{
+  const url='https://youtu.be/testFixture';
+  clipboard.readText=async()=>`  ${url}  `;
+  const pasted=await run('api.paste(null)');
+  assert.equal(pasted.imported,1);
+  const rows=await run('api.captureAssets('+JSON.stringify(pasted.ids)+')');
+  assert.equal(rows[0].url,url);
+ }finally{clipboard.readText=readText;}
  console.log('UI_AUDIT_OK');
  app.quit();
 })().catch(error=>{console.error('UI_AUDIT_FAILED',error.stack);try{lib.close();}catch{}app.exit(1);});
