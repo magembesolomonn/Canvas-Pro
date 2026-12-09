@@ -1,0 +1,40 @@
+name: Transfer Canvas Pro 1.1.23 installers
+on:
+  push:
+    branches: [codex/release-1.1.23-transfer]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  windows:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Canvas-Pro-windows-x64
+          run-id: 48290318652
+          github-token: ${{ github.token }}
+      - run: |
+          sha256sum Canvas-Pro-1.1.23-windows-x64.exe
+          gh release upload v1.1.23 Canvas-Pro-1.1.23-windows-x64.exe --repo "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}
+  mac:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 533e1a08d482dbb0b5b43ffe5cb55f82f32bfd90
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm run build:mac
+      - run: |
+          openssl genpkey -algorithm ED25519 -out "$RUNNER_TEMP/temporary-package-key.pem"
+          CANVAS_UPDATE_KEY="$RUNNER_TEMP/temporary-package-key.pem" npm run package:mac
+          shasum -a 256 dist/releases/1.1.23/Canvas-Pro-1.1.23-apple-silicon.dmg
+          gh release upload v1.1.23 dist/releases/1.1.23/Canvas-Pro-1.1.23-apple-silicon.dmg --repo "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}
