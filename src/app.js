@@ -1253,7 +1253,7 @@ document.addEventListener('keydown',e=>{
  if(command&&!e.shiftKey&&!e.altKey&&key===','){e.preventDefault();if(!$('#preview').hidden)closePreview();$('#show-settings').click();return;}
  if(command&&key==='f'){e.preventDefault();if(!$('#preview').hidden)closePreview();if(view==='canvas'){CanvasWorkspace.toggleTray(true);$('#canvas-tray-search').focus();}else $('#search').focus();return;}
  if(command&&!e.shiftKey&&!e.altKey&&['Backspace','Delete'].includes(e.key)&&!typing){e.preventDefault();if(!e.repeat)safe(trashSelection);return;}
- if(e.code==='Space'&&e.target.matches?.('input[type="range"]'))return;
+ if(e.code==='Space'&&e.target.matches?.('input[type="range"]')&&!hoverPlayer?.element.contains(e.target))return;
  if(e.code==='Space'&&e.repeat&&!typing){e.preventDefault();return;}
  if(!$('#preview').hidden&&e.code==='Space'){e.preventDefault();closePreview();return;}
  if(e.code==='Space'&&$('#preview').hidden&&!typing){e.preventDefault();if(hoverPlayer?.id)select(hoverPlayer.id);openPreview();return;}

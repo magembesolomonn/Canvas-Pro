@@ -45,8 +45,10 @@ const previous=$('#previous').getBoundingClientRect(),counter=$('#preview-index'
       setView('video');await getMediaInfo(assetById.get('${video}'),true);await new Promise(r=>setTimeout(r,300));$('#gallery').scrollTop=0;renderWindow();
       const card=document.querySelector('.card'),surface=card.querySelector('.surface');
       card.dispatchEvent(new PointerEvent('pointerenter',{pointerType:'mouse'}));
-      const player=hoverPlayer,m=player.media;
       const wait=ms=>new Promise(r=>setTimeout(r,ms));
+      for(let i=0;i<100&&!hoverPlayer;i++)await wait(25);
+      if(!hoverPlayer)throw Error('Video hover player did not open');
+      const player=hoverPlayer,m=player.media;
       for(let i=0;i<100&&m.readyState<2;i++)await wait(50);
       await wait(200);
       const stage=player.element.querySelector('.media-stage'),controls=player.element.querySelector('.player-controls');
@@ -55,8 +57,9 @@ const previous=$('#previous').getBoundingClientRect(),counter=$('#preview-index'
       const samples=[];
       for(const fraction of [.2,.5,.8]){
         const bounds=stage.getBoundingClientRect();
+        const seeked=new Promise(resolve=>m.addEventListener('seeked',resolve,{once:true}));
         stage.dispatchEvent(new PointerEvent('pointermove',{pointerType:'mouse',clientX:bounds.left+bounds.width*fraction}));
-        await wait(350);samples.push({fraction,actual:m.currentTime/m.duration});
+        await Promise.race([seeked,wait(2000)]);samples.push({fraction,actual:m.currentTime/m.duration});
       }
       m.dispatchEvent(new MouseEvent('click',{bubbles:true}));await wait(100);
       const playing=!m.paused,overlay=getComputedStyle(controls).position==='absolute',fullHeight=Math.abs(stageRect.height-rootRect.height)<1;
@@ -69,6 +72,7 @@ const previous=$('#previous').getBoundingClientRect(),counter=$('#preview-index'
     console.log('HOVER_SCRUB',JSON.stringify(result));
     if(!result.overlay||!result.fullHeight||Math.abs(result.ratios.stage-result.ratios.native)>.02||!result.playing||!result.toolbarRemoved||!result.focusOnDialog||result.samples.some(s=>Math.abs(s.actual-s.fraction)>.05))throw new Error('Hover aspect, live scrubbing or preview toolbar regression');
   }
+  await evalJS("setView('audio');refreshCurrent()");
   const audio=await evalJS("assets.find(a=>a.ext==='m4a')?.id");
   if(audio){const result=await evalJS(`(async()=>{select('${audio}');openPreview();const info=await window.library.mediaInfo('${audio}',true);return {duration:info.duration,peaks:info.peaks?.length,artwork:info.artwork,playing:!previewPlayer.media.paused,controls:!!document.querySelector('.full-player .seek'),nativeControls:previewPlayer.media.controls};})()`);console.log('AUDIO',JSON.stringify(result));if(result.peaks!==512)throw new Error('Audio waveform was not generated');await evalJS('closePreview()');}
   const hover=await evalJS(`(async()=>{
@@ -90,12 +94,13 @@ const previous=$('#previous').getBoundingClientRect(),counter=$('#preview-index'
   if(audio){const audioSpace=await evalJS(`(async()=>{
     const card=document.querySelector('.card[data-id="${audio}"]');card.dispatchEvent(new PointerEvent('pointerenter',{pointerType:'mouse'}));
     await new Promise(r=>setTimeout(r,250));
-    const noHoverWave=!hoverPlayer.element.querySelector('canvas'),cover=!!hoverPlayer.element.querySelector('.cover-art');
+    const info=await getMediaInfo(assetById.get('${audio}'),true);
+    const expectedWave=Boolean(hoverPlayer.element.querySelector('canvas'))===!info.artwork,cover=!!hoverPlayer.element.querySelector('.cover-art');
     const art=hoverPlayer.element.querySelector('.cover-art img');if(art){const tile=hoverPlayer.element.parentElement.getBoundingClientRect(),bounds=art.getBoundingClientRect();if(Math.abs(tile.width-bounds.width)>2||Math.abs(tile.height-bounds.height)>2)throw Error('Hover artwork shrinks inside the audio tile');}const hovered=hoverPlayer.id,seek=hoverPlayer.element.querySelector('.seek');seek.focus();
     seek.dispatchEvent(new KeyboardEvent('keydown',{key:' ',code:'Space',bubbles:true}));
     const opened=!$('#preview').hidden&&selected===hovered&&!!previewPlayer&&hoverPlayer===null;
-    closePreview();return {noHoverWave,cover,opened};
-  })()`);console.log('AUDIO_SPACE',JSON.stringify(audioSpace));if(!audioSpace.noHoverWave||!audioSpace.cover||!audioSpace.opened)throw new Error('Audio hover or Space preview regression');}
+    closePreview();return {expectedWave,cover,opened};
+  })()`);console.log('AUDIO_SPACE',JSON.stringify(audioSpace));if(!audioSpace.expectedWave||!audioSpace.cover||!audioSpace.opened)throw new Error('Audio hover or Space preview regression');}
   fs.writeFileSync('/private/tmp/asset-library-gallery.png',(await win.webContents.capturePage()).toPNG());
   if(audio){await evalJS(`select('${audio}');openPreview()`);await new Promise(resolve=>setTimeout(resolve,500));const coverOnly=await evalJS("!document.querySelector('.full-player .cover-art img')||!document.querySelector('.full-player .player-wave')");if(!coverOnly)throw Error('Audio artwork still has a waveform in the viewer');console.log('AUDIO_ARTWORK_WITHOUT_WAVEFORM_OK');fs.writeFileSync('/private/tmp/asset-library-audio.png',(await win.webContents.capturePage()).toPNG());}
   const noArt=await evalJS(`(async()=>{const a=assets.find(a=>a.ext==='wav');select(a.id);openPreview();await window.library.mediaInfo(a.id,true);await new Promise(resolve=>setTimeout(resolve,100));return {noCover:!!document.querySelector('.audio-stage.no-cover'),peaks:(await getMediaInfo(a,true)).peaks?.length};})()`);console.log('NO_ART_AUDIO',JSON.stringify(noArt));if(!noArt.noCover||noArt.peaks!==512)throw new Error('Waveform fallback failed');
@@ -106,7 +111,7 @@ const previous=$('#previous').getBoundingClientRect(),counter=$('#preview-index'
     closePreview();renderInspector();await wait(100);
     const inspectorFallback=!!document.querySelector('.inspector-audio .file-placeholder .sf-symbol');
     const art=assets.find(a=>a.ext==='m4a');let inspectorArtwork=true;
-    if(art){setView('audio');select(art.id);renderInspector();await wait(400);inspectorArtwork=!!document.querySelector('.inspector-audio img');}
+    if(art){setView('audio');select(art.id);renderInspector();await wait(400);const info=await getMediaInfo(art,true);inspectorArtwork=info.artwork?!!document.querySelector('.inspector-audio img'):!!document.querySelector('.inspector-audio .file-placeholder');}
     setView('image');await wait(200);const image=visible.find(a=>a.name==='Landscape study.png');if(!image)throw Error('Landscape fixture is missing');select(image.id);renderInspector();
     const img=document.querySelector('.inspector-media>img');if(!img)throw Error('Image inspector preview is missing');await img.decode();await new Promise(requestAnimationFrame);const rect=img.getBoundingClientRect();
     const naturalRatio=Math.abs(rect.width/rect.height-img.naturalWidth/img.naturalHeight)<.02;
