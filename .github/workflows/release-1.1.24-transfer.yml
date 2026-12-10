@@ -3,7 +3,6 @@ on:
   push:
     branches: [codex/release-1.1.24-transfer]
 permissions:
-  actions: read
   contents: write
 env:
   RELEASE_SHA: 0f3ed51b4dd691b74bbae98bdfde5740cda5e1d8
@@ -25,8 +24,11 @@ jobs:
         env:
           npm_config_arch: arm64
       - run: npm run check
-      - run: npm test
       - run: npm run build:mac
+      - name: Run unit tests after building the native helpers
+        run: |
+          unit_temp=$(mktemp -d /private/tmp/canvas-release-unit.XXXXXX)
+          TMPDIR="$unit_temp" npm test
       - run: npm run test:formats
       - run: node tests/packaged-launch.cjs "$PWD/dist/Canvas Pro.app"
       - name: Package the Mac update
@@ -44,28 +46,7 @@ jobs:
           state=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,targetCommitish --jq '.isDraft, .targetCommitish')
           test "$state" = "$(printf 'true\n%s' "$RELEASE_SHA")"
           cd dist/releases/1.1.24
-          gh release upload "$RELEASE_TAG" Canvas-Pro-1.1.24-apple-silicon.dmg Canvas-Pro-Capture-1.4.5.zip "START HERE.txt#Installation guide" --repo "$GITHUB_REPOSITORY"
-  windows:
-    runs-on: ubuntu-latest
-    timeout-minutes: 24
-    steps:
-      - name: Transfer the verified Windows installer to the draft
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          state=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,targetCommitish --jq '.isDraft, .targetCommitish')
-          test "$state" = "$(printf 'true\n%s' "$RELEASE_SHA")"
-          run_id=
-          for attempt in {1..60}; do
-            run_id=$(gh run list --repo "$GITHUB_REPOSITORY" --branch codex/windows-x64 --commit "$RELEASE_SHA" --workflow windows-x64.yml --event push --json databaseId --jq '.[0].databaseId // empty')
-            if [ -n "$run_id" ]; then break; fi
-            sleep 5
-          done
-          test -n "$run_id"
-          echo "Verified Windows build run: $run_id"
-          gh run watch "$run_id" --repo "$GITHUB_REPOSITORY" --exit-status --interval 15
-          gh run download "$run_id" --repo "$GITHUB_REPOSITORY" --name Canvas-Pro-windows-x64 --dir "$RUNNER_TEMP/windows"
-          installer="$RUNNER_TEMP/windows/Canvas-Pro-1.1.24-windows-x64.exe"
-          sha256sum "$installer"
-          gh release upload "$RELEASE_TAG" "$installer" --repo "$GITHUB_REPOSITORY"
+          assets=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[] | select(.state == "uploaded") | .name')
+          if ! grep -qxF Canvas-Pro-1.1.24-apple-silicon.dmg <<< "$assets"; then
+            gh release upload "$RELEASE_TAG" Canvas-Pro-1.1.24-apple-silicon.dmg --repo "$GITHUB_REPOSITORY"
+          fi
