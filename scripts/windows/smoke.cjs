@@ -135,9 +135,15 @@ async function exercise(testMode){
   console.log('WINDOWS_PDF_PAGE_PREVIEW_OK');
   if(testMode){
    const assetId=await evaluate(`closePreview();const openWithTestFile=assets.find(asset=>asset.name==='Canvas Open With fixture.txt');
-    window.openWithResult=handleContextAction({action:'open-with',ids:[openWithTestFile.id]}).then(()=>null,error=>error.message);
+    window.openWithOutcome='pending';
+    window.openWithResult=handleContextAction({action:'open-with',ids:[openWithTestFile.id]}).then(()=>null,error=>error.message).then(result=>(window.openWithOutcome=result));
     openWithTestFile.id`);
-   execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',path.join(__dirname,'test-open-with.ps1'),'-AssetId',assetId],{stdio:'inherit',timeout:65000});
+   try{
+    execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',path.join(__dirname,'test-open-with.ps1'),'-AssetId',assetId],{stdio:'inherit',timeout:65000});
+   }catch(error){
+    console.error('Open With IPC result:',await evaluate('window.openWithOutcome'));
+    throw error;
+   }
    assert.equal(await evaluate('window.openWithResult'),null);
   }
   await evaluate("closePreview();true");

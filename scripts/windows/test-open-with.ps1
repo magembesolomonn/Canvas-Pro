@@ -17,13 +17,17 @@ function Wait-ForElement($description, [scriptblock]$find) {
         } catch [Windows.Automation.ElementNotAvailableException] {}
         Start-Sleep -Milliseconds 200
     } while ([DateTime]::UtcNow -lt $deadline)
-    $titles = $desktop.FindAll($children, $all) | ForEach-Object { $_.Current.Name }
+    $titles = $desktop.FindAll($children, $all) | ForEach-Object {
+        "$($_.Current.Name) [$($_.Current.ClassName), pid $($_.Current.ProcessId)]"
+    }
     throw "Timed out waiting for $description. Desktop windows: $($titles -join ', ')"
 }
 
 $chooser = Wait-ForElement 'the Open With chooser' {
+    $picker = @(Get-Process OpenWith -ErrorAction SilentlyContinue)
     $desktop.FindAll($children, $all) | Where-Object {
-        $_.Current.Name -match '^(Open with|How do you want to open|Select an app)'
+        $_.Current.Name -match '^(Open with|How do you want to open|Select an app)' -or
+        ($picker.Id -contains $_.Current.ProcessId)
     } | Select-Object -First 1
 }
 $notepad = Wait-ForElement 'Notepad in the Open With chooser' {

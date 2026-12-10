@@ -1010,7 +1010,8 @@ app.whenReady().then(async () => {
     trusted(event);
     const owner=library,file=owner.file(id);
     if(process.platform==='win32'){
-      await run(path.join(path.dirname(process.execPath),'CanvasHost.exe'),['--open-with',file],{windowsHide:true});
+      const windowHandle=win.getNativeWindowHandle().readBigInt64LE().toString();
+      await run(path.join(path.dirname(process.execPath),'CanvasHost.exe'),['--open-with',file,windowHandle],{windowsHide:true});
       return;
     }
     if(process.platform!=='darwin')throw Error('The application chooser is unavailable on this platform.');

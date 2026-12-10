@@ -41,9 +41,10 @@ class CanvasHost {
                 return 0;
             }
             if (args.Length == 3 && args[0] == "--preview") return PreviewWindow.Show(args[1], args[2]);
-            if (args.Length == 2 && args[0] == "--open-with") {
+            if (args.Length == 3 && args[0] == "--open-with") {
                 var info = new OpenAsInfo { File = args[1], Flags = OpenWithExecute };
-                int result = SHOpenWithDialog(IntPtr.Zero, ref info);
+                var owner = new IntPtr(long.Parse(args[2], System.Globalization.CultureInfo.InvariantCulture));
+                int result = SHOpenWithDialog(owner, ref info);
                 if (result < 0 && result != unchecked((int)0x800704C7) && result != unchecked((int)0x80004004))
                     Marshal.ThrowExceptionForHR(result);
                 return 0;
