@@ -1,11 +1,31 @@
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),assert=require('node:assert/strict');
 const {spawn,execFileSync}=require('node:child_process');
+const {zipSync,strToU8}=require('fflate');
 const install=process.argv[2],profile=fs.mkdtempSync(path.join(os.tmpdir(),'canvas-smoke-'));
 const pkg=require('../../package.json');
 const exe=path.join(install,'Canvas Pro.exe');
 const binary=fs.readFileSync(exe);
 assert.equal(binary.readUInt16LE(binary.readUInt32LE(0x3c)+4),0x8664,'Expected an AMD64 executable');
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+function pdfFixture(){
+ const ink='0.86 0 0.72 rg\n48 48 504 696 re f\n';
+ const objects=[
+  '<< /Type /Catalog /Pages 2 0 R >>',
+  '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+  '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 792] /Resources << >> /Contents 4 0 R >>',
+  '<< /Length '+ink.length+' >>\nstream\n'+ink+'endstream'
+ ];
+ let source='%PDF-1.4\n',offsets=[];
+ for(const [index,object] of objects.entries()){
+  offsets.push(source.length);
+  source+=(index+1)+' 0 obj\n'+object+'\nendobj\n';
+ }
+ const xref=source.length;
+ source+='xref\n0 5\n0000000000 65535 f \n';
+ for(const offset of offsets)source+=String(offset).padStart(10,'0')+' 00000 n \n';
+ return source+'trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n'+xref+'\n%%EOF\n';
+}
+
 async function exercise(testMode){
  const child=spawn(exe,['--remote-debugging-port=19237'],{env:{...process.env,AGAGWU_DATA_DIR:profile,ASSET_TEST_MODE:testMode?'1':''},stdio:'inherit'});
  let ws;
@@ -20,11 +40,12 @@ async function exercise(testMode){
   ws=new WebSocket(page.webSocketDebuggerUrl);
   await new Promise((ok,fail)=>{ws.onopen=ok;ws.onerror=fail;});
   let seq=0;
-  const evaluate=expression=>new Promise((ok,fail)=>{
+  const command=(method,params)=>new Promise((ok,fail)=>{
    const id=++seq;
-   function message(event){const data=JSON.parse(event.data);if(data.id!==id)return;ws.removeEventListener('message',message);if(data.result?.exceptionDetails||data.error)fail(Error(JSON.stringify(data)));else ok(data.result.result.value);}
-   ws.addEventListener('message',message);ws.send(JSON.stringify({id,method:'Runtime.evaluate',params:{expression,awaitPromise:true,returnByValue:true}}));
+   function message(event){const data=JSON.parse(event.data);if(data.id!==id)return;ws.removeEventListener('message',message);if(data.result?.exceptionDetails||data.error)fail(Error(JSON.stringify(data)));else ok(data.result);}
+   ws.addEventListener('message',message);ws.send(JSON.stringify({id,method,params}));
   });
+  const evaluate=async expression=>(await command('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true})).result.value;
   async function until(expression, description) {
    for(let i=0;i<120;i++) {
     if(await evaluate(expression))return;
@@ -56,7 +77,17 @@ async function exercise(testMode){
    })()`);
    assert.ok(related,'Bundled offline text model failed semantic comparison');
    const fixture=path.resolve(__dirname,'../../tests/fixtures/Portrait.png');
-   await evaluate('api.importPaths('+JSON.stringify([fixture,path.join(path.dirname(fixture),'Native-preview.psd'),path.join(path.dirname(fixture),'Preview.epub')])+',null).then(()=>refresh())');
+   const word=path.join(profile,'Word preview.docx');
+   const pdf=path.join(profile,'PDF preview.pdf');
+   const openWith=path.join(profile,'Canvas Open With fixture.txt');
+   fs.writeFileSync(pdf,pdfFixture());
+   fs.writeFileSync(openWith,'Canvas Pro Open With content verification');
+   fs.writeFileSync(word,zipSync({
+    '[Content_Types].xml':strToU8('<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>'),
+    '_rels/.rels':strToU8('<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="document" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'),
+    'word/document.xml':strToU8('<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:rPr><w:b/></w:rPr><w:t>Windows Word preview</w:t></w:r></w:p><w:sectPr><w:pgSz w:w="12240" w:h="15840"/></w:sectPr></w:body></w:document>')
+   }));
+   await evaluate('api.importPaths('+JSON.stringify([fixture,path.join(path.dirname(fixture),'Native-preview.psd'),path.join(path.dirname(fixture),'Preview.epub'),word,pdf,openWith])+',null).then(()=>refresh())');
   }
   for(let i=0;i<40&&!await evaluate("!!document.querySelector('.card')");i++)await wait(250);
   assert.equal(await evaluate("api.appVersion ? api.appVersion() : api.version()"),pkg.version);
@@ -70,6 +101,45 @@ async function exercise(testMode){
   await until("document.querySelector('.raster-preview img')?.naturalWidth===64",'decoded PSD composite');
   await evaluate("closePreview();select(assets.find(asset=>asset.ext==='epub').id);openPreview();true");
   await until("!!document.querySelector('.document-reader')",'EPUB contents');
+  await evaluate("closePreview();select(assets.find(asset=>asset.ext==='docx').id);openPreview();true");
+  await until("!!document.querySelector('.word-preview-frame:not([hidden])')",'Word page preview');
+  console.log('WINDOWS_DOCX_PAGE_PREVIEW_OK');
+  assert.ok(await evaluate("[...document.querySelectorAll('#preview-content button')].some(button=>button.textContent==='Open With…')"));
+  if(testMode)assert.ok((await evaluate('openLibraryItemMenu([selected])')).some(item=>item.id==='open-with'));
+  await evaluate("closePreview();select(assets.find(asset=>asset.ext==='pdf').id);openPreview();true");
+  let painted=false;
+  for(let i=0;i<40&&!painted;i++){
+   const {data}=await command('Page.captureScreenshot',{format:'png'});
+   painted=await evaluate(`(async()=>{
+    const frame=document.querySelector('.document-pdf');
+    if(!frame)return false;
+    const area=frame.getBoundingClientRect();
+    const screenshot=new Image();
+    screenshot.src='data:image/png;base64,${data}';
+    await screenshot.decode();
+    const canvas=document.createElement('canvas');
+    canvas.width=100;canvas.height=100;
+    const context=canvas.getContext('2d');
+    const ratio=screenshot.width/innerWidth;
+    context.drawImage(screenshot,area.x*ratio,area.y*ratio,area.width*ratio,area.height*ratio,0,0,100,100);
+    const pixels=context.getImageData(0,0,100,100).data;
+    let ink=0;
+    for(let p=0;p<pixels.length;p+=4){
+     if(pixels[p]>160&&pixels[p+1]<35&&pixels[p+2]>120)ink++;
+    }
+    return ink>300;
+   })()`);
+   if(!painted)await wait(250);
+  }
+  assert.ok(painted,'The PDF page did not paint inside the preview');
+  console.log('WINDOWS_PDF_PAGE_PREVIEW_OK');
+  if(testMode){
+   const assetId=await evaluate(`closePreview();const openWithTestFile=assets.find(asset=>asset.name==='Canvas Open With fixture.txt');
+    window.openWithResult=handleContextAction({action:'open-with',ids:[openWithTestFile.id]}).then(()=>null,error=>error.message);
+    openWithTestFile.id`);
+   execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',path.join(__dirname,'test-open-with.ps1'),'-AssetId',assetId],{stdio:'inherit',timeout:65000});
+   assert.equal(await evaluate('window.openWithResult'),null);
+  }
   await evaluate("closePreview();true");
   assert.ok(await evaluate("(async()=>{const doc=await api.canvasCreate('Windows verification');await CanvasWorkspace.open(doc.id);CanvasWorkspace.add('text',{x:20,y:20});await CanvasWorkspace.flushAll();return !!CanvasWorkspace.doc;})()"));
   console.log('WINDOWS_INSTALLED_LIBRARY_PREVIEW_CANVAS_OK',testMode?'test profile':'normal restart');

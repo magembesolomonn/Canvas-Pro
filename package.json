@@ -60,6 +60,7 @@
     "@mozilla/readability": "^0.6.0",
     "@ruffle-rs/ruffle": "^0.7.1",
     "ag-psd": "34.2.5",
+    "docx-preview": "0.3.7",
     "electron": "^45.2.1",
     "esbuild": "^0.28.2",
     "fflate": "^0.8.3",

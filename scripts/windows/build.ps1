@@ -25,6 +25,8 @@ Rename-Item "$runtime/electron.exe" 'Canvas Pro.exe'
 Remove-Item "$runtime/resources/default_app.asar"
 $appDir = New-Item -ItemType Directory "$runtime/resources/app"
 foreach ($folder in 'electron','src','chrome-extension') { Copy-Item $folder $appDir -Recurse }
+node scripts/bundle-word-preview.cjs $appDir.FullName
+if ($LASTEXITCODE) { throw 'Word preview bundling failed.' }
 @{ name='canvas-pro'; productName='Canvas Pro'; version=$version; main='electron/main.cjs' } | ConvertTo-Json | Set-Content -Encoding ascii "$appDir/package.json"
 $extractorArchive = Join-Path $build 'lessmsi.zip'
 curl.exe --fail --location --retry 3 --output $extractorArchive 'https://github.com/activescott/lessmsi/releases/download/v2.12.10/lessmsi-v2.12.10.zip'

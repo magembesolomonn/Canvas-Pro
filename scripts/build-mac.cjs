@@ -20,6 +20,7 @@ fs.copyFileSync(path.join(root,'node_modules/ag-psd/LICENSE'),path.join(resource
 const appDir = path.join(resources, 'app');
 fs.mkdirSync(appDir);
 for (const entry of ['electron', 'src', 'bin', 'chrome-extension']) fs.cpSync(path.join(root, entry), path.join(appDir, entry), { recursive: true });
+execFileSync(process.execPath,[path.join(__dirname,'bundle-word-preview.cjs'),appDir],{stdio:'inherit'});
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
 delete pkg.devDependencies; delete pkg.scripts;
 fs.writeFileSync(path.join(appDir, 'package.json'), JSON.stringify(pkg, null, 2));

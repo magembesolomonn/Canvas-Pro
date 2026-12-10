@@ -84,6 +84,7 @@ contextBridge.exposeInMainWorld('library', {
   removeCollection:name=>ipcRenderer.invoke('remove-collection',name),
   shareFiles:ids=>ipcRenderer.invoke('share-files',ids),
   openFile:id=>ipcRenderer.invoke('open-file',id),
+  openFileWith:id=>ipcRenderer.invoke('open-file-with',id),
   copySource:id=>ipcRenderer.invoke('copy-source',id),
   bulkUpdate: (ids,operation)=>ipcRenderer.invoke('bulk-update',ids,operation),
   readDocument:id=>ipcRenderer.invoke('read-document',id),

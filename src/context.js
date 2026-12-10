@@ -33,6 +33,7 @@ async function handleContextAction(command){
  case 'reveal':await api.reveal(ids[0]);break;
  case 'copy-path':await api.copyPath(ids[0]);notify('Path copied');break;
  case 'open':await api.openFile(ids[0]);break;
+ case 'open-with':await api.openFileWith(ids[0]);break;
  case 'source':await api.openLink(ids[0]);break;
  case 'copy-source':await api.copySource(ids[0]);notify('Source URL copied.');break;
  case 'delete-permanently':await deleteSelectedPermanently(ids);break;

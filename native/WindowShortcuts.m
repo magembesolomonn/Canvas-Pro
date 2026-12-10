@@ -64,6 +64,37 @@ static napi_value uninstall(napi_env env, napi_callback_info info) {
     return NULL;
 }
 
+static napi_value applicationsForFile(napi_env env, napi_callback_info info) {
+    size_t argc = 1, size;
+    napi_value arg, result;
+    void *bytes;
+    if (napi_get_cb_info(env, info, &argc, &arg, NULL, NULL) != napi_ok || argc != 1 ||
+        napi_get_buffer_info(env, arg, &bytes, &size) != napi_ok) {
+        napi_throw_type_error(env, NULL, "Expected a file path buffer");
+        return NULL;
+    }
+    @autoreleasepool {
+        NSString *file = [[NSString alloc] initWithBytes:bytes length:size encoding:NSUTF8StringEncoding];
+        napi_create_array(env, &result);
+        if (!file.length) return result;
+        NSURL *url = [NSURL fileURLWithPath:file isDirectory:NO];
+        uint32_t index = 0;
+        for (NSURL *application in [NSWorkspace.sharedWorkspace URLsForApplicationsToOpenURL:url]) {
+            NSString *path = application.path;
+            if (!path.length) continue;
+            NSString *name = [[NSFileManager.defaultManager displayNameAtPath:path] stringByDeletingPathExtension];
+            napi_value entry, applicationPath, applicationName;
+            napi_create_object(env, &entry);
+            napi_create_string_utf8(env, path.UTF8String, NAPI_AUTO_LENGTH, &applicationPath);
+            napi_create_string_utf8(env, name.UTF8String, NAPI_AUTO_LENGTH, &applicationName);
+            napi_set_named_property(env, entry, "path", applicationPath);
+            napi_set_named_property(env, entry, "name", applicationName);
+            napi_set_element(env, result, index++, entry);
+        }
+    }
+    return result;
+}
+
 static napi_value postTestKey(napi_env env, napi_callback_info info) {
     size_t argc = 1;
     napi_value flag;
@@ -82,8 +113,9 @@ NAPI_MODULE_INIT() {
     const napi_property_descriptor properties[] = {
         { .utf8name = "install", .method = install },
         { .utf8name = "uninstall", .method = uninstall },
+        { .utf8name = "applicationsForFile", .method = applicationsForFile },
         { .utf8name = "postTestKey", .method = postTestKey }
     };
-    napi_define_properties(env, exports, getenv("ASSET_TEST_MODE") ? 3 : 2, properties);
+    napi_define_properties(env, exports, getenv("ASSET_TEST_MODE") ? 4 : 3, properties);
     return exports;
 }

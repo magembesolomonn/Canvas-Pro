@@ -1750,6 +1750,19 @@ dialog {
   height: calc(100% - 50px);
   border: 0;
 }
+.paged-document-viewer {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+#preview-content .paged-document-viewer > iframe {
+  flex: 1;
+  min-height: 0;
+  height: auto;
+}
+#preview-content .word-preview-frame {
+  background: transparent;
+}
 .model-viewer {
   overflow: hidden;
   background: radial-gradient(ellipse at center, #34373d, #202124 75%);

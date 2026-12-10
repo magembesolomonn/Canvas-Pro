@@ -7,6 +7,7 @@ const cancellation=await win.webContents.executeJavaScript(`(async()=>{const cou
 const run=code=>win.webContents.executeJavaScript(code);
 const folder=process.env.AGAGWU_DATA_DIR;
 const {execFileSync}=require('node:child_process');
+const {BrowserWindow,Menu}=require('electron');
 const source=path.join(folder,'Long document.txt');
 fs.writeFileSync(source,['First paragraph',...Array(300).fill('A line of document content.'),'Last paragraph'].join('\n'));
 const documents=['doc','docx'].map(ext=>{
@@ -40,7 +41,7 @@ for(const [ext,entries,expected] of [
 console.log('OFFICE_PREVIEWS_OK');
 const parts=unzipSync(fs.readFileSync(documents[1]));
 const appendXml=(file,end,extra)=>{parts[file]=strToU8(strFromU8(parts[file]).replace(end,extra+end));};
-appendXml('word/document.xml','</w:body>','<w:tbl><w:tr><w:tc><w:p><w:r><w:t>Table cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p><w:r><w:pict><v:shape><v:imagedata r:id="fixtureImage"/></v:shape></w:pict></w:r></w:p>');
+appendXml('word/document.xml','</w:body>','<w:p><w:r><w:br w:type="page"/></w:r></w:p><w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="48"/><w:color w:val="0055AA"/></w:rPr><w:t>Formatted title</w:t></w:r></w:p><w:tbl><w:tr><w:tc><w:p><w:r><w:t>Table cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p><w:r><w:pict><v:shape style="width:32pt;height:32pt"><v:imagedata r:id="fixtureImage"/></v:shape></w:pict></w:r></w:p>');
 appendXml('word/_rels/document.xml.rels','</Relationships>','<Relationship Id="fixtureImage" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/fixture.png"/>');
 appendXml('[Content_Types].xml','</Types>','<Default Extension="png" ContentType="image/png"/>');
 parts['word/media/fixture.png']=fs.readFileSync(path.join(__dirname,'fixtures/Square.png'));
@@ -49,9 +50,15 @@ const jpg=path.join(folder,'Preview.jpeg');
 fs.writeFileSync(jpg,require('electron').nativeImage.createFromPath(path.join(__dirname,'fixtures/Square.png')).toJPEG(80));
 const project=path.join(folder,'Project.aepx');
 fs.writeFileSync(project,'<?xml version="1.0"?><AfterEffectsProject/>');
-const samples=[...documents,jpg,project,...['Preview.avif','Silence.ogg','test-tone.wav'].map(name=>path.join(__dirname,'fixtures',name))];
+const pdf=path.join(folder,'Document preview.pdf');
+const generator=new BrowserWindow({show:false});
+try{
+ await generator.loadURL('data:text/html,<h1 style="color:red">PDF page preview</h1>');
+ fs.writeFileSync(pdf,await generator.webContents.printToPDF({printBackground:true}));
+}finally{generator.destroy();}
+const samples=[...documents,pdf,jpg,project,...['Preview.avif','Silence.ogg','test-tone.wav'].map(name=>path.join(__dirname,'fixtures',name))];
 await run(`api.importPaths(${JSON.stringify(samples)},null).then(()=>refresh())`);
-for(const ext of ['doc','docx','avif','jpeg','wav','ogg','aepx']){
+for(const ext of ['doc','avif','jpeg','wav','ogg','aepx']){
  const result=await run(`(async()=>{
   select(assets.find(a=>a.ext==='${ext}').id);openPreview();
   const content=$('#preview-content');
@@ -59,7 +66,7 @@ for(const ext of ['doc','docx','avif','jpeg','wav','ogg','aepx']){
    const reader=content.querySelector('.document-reader');
    if(reader?.textContent.includes('Last paragraph')){
     const viewer=reader.parentElement;viewer.scrollTop=viewer.scrollHeight;
-    if(viewer.scrollTop>0&&('${ext}'!=='docx'||reader.querySelector('td')?.textContent==='Table cell'&&reader.querySelector('img')?.naturalWidth))return true;
+    if(viewer.scrollTop>0)return true;
    }
    if(['avif','jpeg'].includes('${ext}')&&content.querySelector('.raster-preview img')?.naturalWidth)return true;
    const audio=content.querySelector('audio');
@@ -72,7 +79,48 @@ for(const ext of ['doc','docx','avif','jpeg','wav','ogg','aepx']){
  assert.equal(result,true,ext+' preview: '+result);
  await run('closePreview()');
 }
-console.log('WORD_DOCUMENT_AND_MEDIA_PREVIEWS_OK');
+const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+async function waitFor(check){
+ for(let i=0;i<200;i++){
+  if(await check())return true;
+  await wait(30);
+ }
+ return false;
+}
+await run("select(assets.find(asset=>asset.ext==='docx').id);openPreview()");
+assert.ok(await waitFor(()=>run("!!$('#preview-content .word-preview-frame:not([hidden])')")),'Word page preview did not load');
+const wordFrame=win.webContents.mainFrame.frames.find(frame=>frame.url==='asset://word-viewer/');
+const word=await wordFrame.executeJavaScript(`(()=>{
+ const pages=[...document.querySelectorAll('#word-pages section')];
+ const title=[...pages.at(-1).querySelectorAll('p')].find(p=>p.textContent==='Formatted title');
+ const runStyle=getComputedStyle(title.firstElementChild);
+ return {pages:pages.length,beginning:pages[0].textContent.includes('First paragraph'),title:getComputedStyle(title).textAlign,
+  color:runStyle.color,font:runStyle.fontSize,paper:getComputedStyle(pages[0]).backgroundColor,
+  table:pages.at(-1).querySelector('td')?.textContent,sandbox:!!window.library};
+})()`);
+assert.deepEqual(word,{pages:2,beginning:true,title:'center',color:'rgb(0, 85, 170)',font:'32px',paper:'rgb(255, 255, 255)',table:'Table cell',sandbox:false});
+await run("$('#preview-content .word-preview-frame').style.width='420px'");
+assert.ok(await waitFor(()=>wordFrame.executeJavaScript(`(()=>{
+ const page=document.querySelector('#word-pages section').getBoundingClientRect();
+ return innerWidth===420&&page.left>=0&&page.right<=innerWidth;
+})()`)),'Word pages should fit in a narrow preview');
+assert.ok(await waitFor(()=>wordFrame.executeJavaScript("!!document.querySelector('#word-pages svg image')?.getAttribute('href')?.startsWith('blob:')")),'Embedded image did not load');
+await wordFrame.executeJavaScript("document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));true");
+assert.ok(await waitFor(()=>run("$('#preview').hidden")),'Escape should close the Word preview');
+await run("select(assets.find(asset=>asset.ext==='pdf').id);openPreview()");
+assert.ok(await waitFor(()=>win.webContents.mainFrame.framesInSubtree.some(frame=>frame.url.startsWith('chrome-extension://')&&frame.url.endsWith('/index.html'))),'Chromium PDF viewer did not load');
+const menus=[];
+const popup=Menu.prototype.popup;
+try{
+ Menu.prototype.popup=function(){menus.push(this.items.map(item=>item.label));};
+ await run("[...$('#preview-content .reader-toolbar').querySelectorAll('button')].find(button=>button.textContent==='Open With…').click()");
+ assert.ok(await waitFor(()=>menus.length>0),'Open With did not show a menu');
+ assert.ok(menus[0].some(label=>label==='Preview'||label==='Preview.app'),'The system PDF app was missing from the chooser');
+ assert.ok(menus[0].includes('Other App…'));
+ assert.ok((await run("openLibraryItemMenu([selected])")).some(item=>item.id==='open-with'));
+}finally{Menu.prototype.popup=popup;}
+await run('closePreview()');
+console.log('WORD_AND_PDF_PAGE_PREVIEWS_AND_OPEN_WITH_OK');
 const webp=await run(`(()=>{
  const canvas=document.createElement('canvas');
  canvas.width=32;canvas.height=24;

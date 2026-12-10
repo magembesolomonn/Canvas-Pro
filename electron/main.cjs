@@ -508,7 +508,7 @@ function zoomMenuItem(id,label,accelerator,direction){
 }
 function createWindow() {
   const appearance=appearanceState();
-  win = new BrowserWindow({ ...savedWindowBounds(), minWidth: 760, minHeight: 600, show: testMode, title: 'Canvas Pro', backgroundColor: appearance.dark?'#0a0a0a':'#ffffff', transparent: false, ...(process.platform==='darwin'?{titleBarStyle:'hiddenInset',trafficLightPosition:{x:22,y:22}}:{autoHideMenuBar:true,icon:path.join(app.getAppPath(),'src/assets/app-icon.png')}), webPreferences: { preload: path.join(__dirname, 'preload.cjs'), autoplayPolicy: 'no-user-gesture-required', contextIsolation: true, nodeIntegration: false, sandbox: true } });
+  win = new BrowserWindow({ ...savedWindowBounds(), minWidth: 760, minHeight: 600, show: testMode, title: 'Canvas Pro', backgroundColor: appearance.dark?'#0a0a0a':'#ffffff', transparent: false, ...(process.platform==='darwin'?{titleBarStyle:'hiddenInset',trafficLightPosition:{x:22,y:22}}:{autoHideMenuBar:true,icon:path.join(app.getAppPath(),'src/assets/app-icon.png')}), webPreferences: { preload: path.join(__dirname, 'preload.cjs'), autoplayPolicy: 'no-user-gesture-required', contextIsolation: true, nodeIntegration: false, sandbox: true, plugins: true } });
   win.webContents.on('before-input-event',(event,input)=>{
     if(input.type==='keyDown'&&input.meta&&input.shift&&!input.control&&!input.alt&&input.code==='KeyF'){
       event.preventDefault();
@@ -714,6 +714,18 @@ app.whenReady().then(async () => {
   protocol.handle('asset', async request => {
     try {
       const u = new URL(request.url);
+      if(u.hostname==='word-viewer'){
+        const resources={
+          '/':['src/word-preview.html','text/html'],
+          '/word-preview.css':['src/word-preview.css','text/css'],
+          '/word-preview.js':['src/word-preview.js','text/javascript'],
+          '/docx-preview.js':['node_modules/docx-preview/dist/docx-preview.min.js','text/javascript'],
+          '/jszip.js':['node_modules/jszip/dist/jszip.min.js','text/javascript']
+        };
+        if(!Object.hasOwn(resources,u.pathname))return new Response(null,{status:404});
+        const [file,type]=resources[u.pathname];
+        return new Response(await fs.promises.readFile(path.join(__dirname,'..',file)),{headers:{'Content-Type':type,'X-Content-Type-Options':'nosniff'}});
+      }
       if(u.hostname==='ai'){const relative=decodeURIComponent(u.pathname);const file=localModel.file(relative)||windowsTextModel?.file(relative);return file?await fileResponse(file,request):new Response('',{status:404});}
       if(u.hostname==='pinterest-image'){
         const pin=pinterest.get(u.pathname.slice(1));
@@ -994,6 +1006,38 @@ app.whenReady().then(async () => {
     }
     const menu=new ShareMenu(sharingItem);menu.popup({browserWindow:win});});
   ipcMain.handle('open-file',async(event,id)=>{trusted(event);const error=await shell.openPath(library.file(id));if(error)throw new Error(error);});
+  ipcMain.handle('open-file-with',async(event,id)=>{
+    trusted(event);
+    const owner=library,file=owner.file(id);
+    if(process.platform==='win32'){
+      await run(path.join(path.dirname(process.execPath),'CanvasHost.exe'),['--open-with',file],{windowsHide:true});
+      return;
+    }
+    if(process.platform!=='darwin')throw Error('The application chooser is unavailable on this platform.');
+    const addon=path.join(__dirname,'../bin/window-shortcuts.node');
+    const apps=fs.existsSync(addon)?require(addon).applicationsForFile?.(Buffer.from(file))||[]:[];
+    async function openWith(application){
+      try{
+        if(library!==owner)throw Error('The library changed.');
+        await run('/usr/bin/open',['-a',application,owner.file(id)]);
+      }catch{
+        if(!win.isDestroyed())dialog.showErrorBox('Could not open file','The selected app could not open this file.');
+      }
+    }
+    async function chooseApplication(){
+      const picked=await dialog.showOpenDialog(win,{
+        title:'Choose an app',defaultPath:'/Applications',properties:['openFile'],filters:[{name:'Applications',extensions:['app']}]
+      });
+      if(!picked.canceled)await openWith(picked.filePaths[0]);
+    }
+    if(!apps.length)return chooseApplication();
+    const menu=Menu.buildFromTemplate([
+      ...apps.sort((a,b)=>a.name.localeCompare(b.name)).map(({name,path:application})=>({label:name,click:()=>openWith(application)})),
+      {type:'separator'},
+      {label:'Other App…',click:()=>chooseApplication().catch(()=>dialog.showErrorBox('Could not open chooser','Choose an app in Finder to open this file.'))}
+    ]);
+    menu.popup({window:win});
+  });
   ipcMain.handle('copy-source',(event,id)=>{trusted(event);const url=library.asset(id).url;if(!/^https?:\/\//i.test(url))throw new Error('No web source is saved for this file.');return clipboard.writeText(url);});
   ipcMain.handle('file-context-menu',(event,ids,currentCollection,display)=>{
     trusted(event);
