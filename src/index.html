@@ -123,6 +123,18 @@
 <dialog id="canvas-dialog" aria-labelledby="canvas-dialog-title"><form id="canvas-dialog-form"><h2 id="canvas-dialog-title">New canvas</h2><p id="canvas-dialog-description">A place for your ideas, saved on this Mac.</p><label id="canvas-target-label">Canvas<select id="canvas-target" aria-label="Canvas"></select></label><label id="canvas-name-label">Name<input id="canvas-name" required maxlength="120" placeholder="Untitled canvas"></label><p id="canvas-dialog-error" class="dialog-error" role="alert"></p><div class="dialog-actions"><button type="button" id="canvas-dialog-cancel">Cancel</button><button type="submit" id="canvas-dialog-save" class="primary">Create canvas</button></div></form></dialog>
 <dialog id="folder-dialog" aria-labelledby="folder-dialog-title"><form method="dialog"><h2 id="folder-dialog-title">New collection</h2><p>Group your files without duplicating originals.</p><label for="folder-name" class="sr-only">Collection name</label><input id="folder-name" placeholder="Collection name" maxlength="120" required><div class="dialog-actions"><button value="cancel" formnovalidate>Cancel</button><button value="create" class="primary">Create collection</button></div></form></dialog>
 <dialog id="action-dialog" aria-labelledby="action-title"><form id="action-form"><h2 id="action-title"></h2><p id="action-description"></p><label for="action-value" class="sr-only">Value</label><input id="action-value" required autocomplete="off"><p id="action-error" class="dialog-error" role="alert"></p><div class="dialog-actions"><button type="button" id="action-cancel">Cancel</button><button type="submit" id="action-save" class="primary">Save</button></div></form></dialog>
+<dialog id="open-with-dialog" aria-labelledby="open-with-title">
+  <form method="dialog">
+    <h2 id="open-with-title">Open With</h2>
+    <p id="open-with-file-name"></p>
+    <p id="open-with-status" role="status"></p>
+    <div id="open-with-apps"></div>
+    <div class="dialog-actions">
+      <button autofocus>Cancel</button>
+      <button id="open-with-browse" type="button">Browse…</button>
+    </div>
+  </form>
+</dialog>
 <dialog id="settings-dialog" class="settings-dialog" aria-label="Canvas Pro settings">
  <div class="settings-shell">
   <aside class="settings-sidebar">

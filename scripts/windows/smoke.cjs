@@ -134,17 +134,21 @@ async function exercise(testMode){
   assert.ok(painted,'The PDF page did not paint inside the preview');
   console.log('WINDOWS_PDF_PAGE_PREVIEW_OK');
   if(testMode){
-   const assetId=await evaluate(`closePreview();const openWithTestFile=assets.find(asset=>asset.name==='Canvas Open With fixture.txt');
-    window.openWithOutcome='pending';
-    window.openWithResult=handleContextAction({action:'open-with',ids:[openWithTestFile.id]}).then(()=>null,error=>error.message).then(result=>(window.openWithOutcome=result));
-    openWithTestFile.id`);
+   const assetId=await evaluate(`(async()=>{
+    closePreview();
+    const file=assets.find(asset=>asset.name==='Canvas Open With fixture.txt');
+    await handleContextAction({action:'open-with',ids:[file.id]});
+    return file.id;
+   })()`);
+   const notepad="[...document.querySelectorAll('#open-with-apps button')].find(button=>/notepad/i.test(button.textContent))";
+   assert.ok(await evaluate(`!!(${notepad})`),'Open With did not list Notepad');
+   await evaluate(`(${notepad}).click();true`);
    try{
     execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',path.join(__dirname,'test-open-with.ps1'),'-AssetId',assetId],{stdio:'inherit',timeout:65000});
    }catch(error){
-    console.error('Open With IPC result:',await evaluate('window.openWithOutcome'));
+    console.error('Open With status:',await evaluate("$('#toast').hidden?'':$('#toast').textContent"));
     throw error;
    }
-   assert.equal(await evaluate('window.openWithResult'),null);
   }
   await evaluate("closePreview();true");
   assert.ok(await evaluate("(async()=>{const doc=await api.canvasCreate('Windows verification');await CanvasWorkspace.open(doc.id);CanvasWorkspace.add('text',{x:20,y:20});await CanvasWorkspace.flushAll();return !!CanvasWorkspace.doc;})()"));

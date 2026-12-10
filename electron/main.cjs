@@ -2,7 +2,7 @@ const { app, BrowserWindow, ipcMain, dialog, clipboard, nativeImage, shell, prot
 const path = require('node:path');
 const fs = require('node:fs');
 const { pathToFileURL } = require('node:url');
-const { execFile } = require('node:child_process');
+const { execFile,spawn } = require('node:child_process');
 const { promisify } = require('node:util');
 const run = promisify(execFile);
 const { Library } = require('./library.cjs');
@@ -1006,12 +1006,39 @@ app.whenReady().then(async () => {
     }
     const menu=new ShareMenu(sharingItem);menu.popup({browserWindow:win});});
   ipcMain.handle('open-file',async(event,id)=>{trusted(event);const error=await shell.openPath(library.file(id));if(error)throw new Error(error);});
-  ipcMain.handle('open-file-with',async(event,id)=>{
+  async function windowsOpenWithApps(file){
+    const {stdout}=await run(path.join(path.dirname(process.execPath),'CanvasHost.exe'),['--associated-apps',file],{windowsHide:true,timeout:10000});
+    return stdout.split(/\r?\n/).filter(Boolean).map(line=>{
+      const [application,name]=line.split('\t').map(value=>Buffer.from(value,'base64').toString('utf8'));
+      return {application,name};
+    }).sort((a,b)=>a.name.localeCompare(b.name));
+  }
+  ipcMain.handle('open-with-apps',async(event,id)=>{
+    trusted(event);
+    if(process.platform!=='win32')return [];
+    return windowsOpenWithApps(library.file(id));
+  });
+  ipcMain.handle('open-file-with',async(event,id,choice)=>{
     trusted(event);
     const owner=library,file=owner.file(id);
     if(process.platform==='win32'){
-      const windowHandle=win.getNativeWindowHandle().readBigInt64LE().toString();
-      await run(path.join(path.dirname(process.execPath),'CanvasHost.exe'),['--open-with',file,windowHandle,owner.asset(id).name],{windowsHide:true});
+      let application;
+      if(choice===null){
+        const result=await dialog.showOpenDialog(win,{title:'Choose an app',properties:['openFile'],filters:[{name:'Applications',extensions:['exe']}]});
+        if(result.canceled)return;
+        application=result.filePaths[0];
+      }else{
+        const apps=await windowsOpenWithApps(file);
+        application=apps.find(entry=>entry.application===choice)?.application;
+      }
+      if(!application||path.extname(application).toLowerCase()!=='.exe')throw Error('The selected app is no longer available.');
+      if(library!==owner)throw Error('The library changed.');
+      const child=spawn(application,[owner.file(id)],{detached:true,stdio:'ignore'});
+      await new Promise((resolve,reject)=>{
+        child.once('spawn',resolve);
+        child.once('error',reject);
+      });
+      child.unref();
       return;
     }
     if(process.platform!=='darwin')throw Error('The application chooser is unavailable on this platform.');

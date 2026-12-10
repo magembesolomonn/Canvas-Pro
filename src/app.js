@@ -872,7 +872,7 @@ function mountRasterPreview(a,unsupported){
 function documentActions(asset){
  const bar=el('div','reader-toolbar');
  bar.append(action(api.platform==='win32'?'Windows preview':'Quick Look',()=>api.quickLook(asset.id)),action('Open original',()=>api.openFile(asset.id)));
- if(['darwin','win32'].includes(api.platform))bar.append(action('Open With…',()=>api.openFileWith(asset.id)));
+ if(['darwin','win32'].includes(api.platform))bar.append(action('Open With…',()=>chooseFileApplication(asset.id)));
  return bar;
 }
 function renderPreview(){previewPlayer?.dispose();previewPlayer=null;const a=current();if(!a)return;const scope=previewScope||visible;const i=scope.findIndex(x=>x.id===a.id),total=pagedCatalog&&!previewScope?catalogTotal:scope.length;$('#preview').setAttribute('aria-label','Preview: '+a.name);$('#preview-file-name').textContent=a.name;$('#preview-index').textContent=(i+1).toLocaleString()+' / '+total.toLocaleString();$('#previous').disabled=i<=0;$('#next').disabled=i>=total-1;

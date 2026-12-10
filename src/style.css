@@ -1823,6 +1823,15 @@ dialog {
   background: var(--panel);
   z-index: 1;
 }
+#open-with-apps {
+  max-height: 40vh;
+  overflow: auto;
+  display: grid;
+  gap: 6px;
+}
+#open-with-apps button {
+  text-align: left;
+}
 .format-status {
   padding: 40px;
   text-align: center;
