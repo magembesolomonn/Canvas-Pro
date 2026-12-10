@@ -26,6 +26,39 @@ function pdfFixture(){
  return source+'trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n'+xref+'\n%%EOF\n';
 }
 
+function registerOpenWithFixture(){
+ const title='Canvas Open With Test App';
+ const source=path.join(profile,'OpenWithProbe.cs');
+ const program=path.join(profile,title+'.exe');
+ const proof=path.join(profile,'open-with-proof.txt');
+ const progId='CanvasPro.OpenWithTest.'+process.pid;
+ const programKey='HKCU\\Software\\Classes\\'+progId;
+ const fileKey='HKCU\\Software\\Classes\\.txt\\OpenWithProgids';
+ fs.writeFileSync(source,`using System;
+using System.IO;
+using System.Reflection;
+[assembly: AssemblyTitle("Canvas Open With Test App")]
+public static class OpenWithProbe {
+ public static int Main(string[] args) {
+  if (args.Length != 1) return 1;
+  string folder = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
+  string marker = Path.Combine(folder, "open-with-proof.txt");
+  File.WriteAllText(marker + ".part", args[0] + "\\n" + File.ReadAllText(args[0]));
+  File.Move(marker + ".part", marker);
+  return 0;
+ }
+}`);
+ const csc=path.join(process.env.WINDIR,'Microsoft.NET/Framework64/v4.0.30319/csc.exe');
+ execFileSync(csc,['/nologo','/target:winexe','/out:'+program,source]);
+ const reg=(...args)=>execFileSync('reg.exe',args,{windowsHide:true});
+ reg('add',programKey+'\\shell\\open\\command','/ve','/d','"'+program+'" "%1"','/f');
+ reg('add',fileKey,'/v',progId,'/t','REG_NONE','/f');
+ return {title,proof,dispose(){
+  reg('delete',fileKey,'/v',progId,'/f');
+  reg('delete',programKey,'/f');
+ }};
+}
+
 async function exercise(testMode){
  const child=spawn(exe,['--remote-debugging-port=19237'],{env:{...process.env,AGAGWU_DATA_DIR:profile,ASSET_TEST_MODE:testMode?'1':''},stdio:'inherit'});
  let ws;
@@ -134,21 +167,24 @@ async function exercise(testMode){
   assert.ok(painted,'The PDF page did not paint inside the preview');
   console.log('WINDOWS_PDF_PAGE_PREVIEW_OK');
   if(testMode){
-   const assetId=await evaluate(`(async()=>{
-    closePreview();
-    const file=assets.find(asset=>asset.name==='Canvas Open With fixture.txt');
-    await handleContextAction({action:'open-with',ids:[file.id]});
-    return file.id;
-   })()`);
-   const notepad="[...document.querySelectorAll('#open-with-apps button')].find(button=>/notepad/i.test(button.textContent))";
-   assert.ok(await evaluate(`!!(${notepad})`),'Open With did not list Notepad');
-   await evaluate(`(${notepad}).click();true`);
+   const probe=registerOpenWithFixture();
    try{
-    execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',path.join(__dirname,'test-open-with.ps1'),'-AssetId',assetId],{stdio:'inherit',timeout:65000});
-   }catch(error){
-    console.error('Open With status:',await evaluate("$('#toast').hidden?'':$('#toast').textContent"));
-    throw error;
-   }
+    const assetId=await evaluate(`(async()=>{
+     closePreview();
+     const file=assets.find(asset=>asset.name==='Canvas Open With fixture.txt');
+     await handleContextAction({action:'open-with',ids:[file.id]});
+     return file.id;
+    })()`);
+    const buttons=await evaluate("[...document.querySelectorAll('#open-with-apps button')].map(button=>button.textContent)");
+    assert.ok(buttons.includes(probe.title),'Open With did not list the registered test app: '+buttons.join(', '));
+    await evaluate(`[...document.querySelectorAll('#open-with-apps button')].find(button=>button.textContent===${JSON.stringify(probe.title)}).click();true`);
+    for(let i=0;i<80&&!fs.existsSync(probe.proof);i++)await wait(125);
+    assert.ok(fs.existsSync(probe.proof),'The selected app did not launch with the imported file');
+    const [opened,content]=fs.readFileSync(probe.proof,'utf8').split('\n');
+    assert.equal(path.basename(opened),assetId+'.txt');
+    assert.equal(content,'Canvas Pro Open With content verification');
+    console.log('WINDOWS_OPEN_WITH_REGISTERED_APP_OK');
+   }finally{probe.dispose();}
   }
   await evaluate("closePreview();true");
   assert.ok(await evaluate("(async()=>{const doc=await api.canvasCreate('Windows verification');await CanvasWorkspace.open(doc.id);CanvasWorkspace.add('text',{x:20,y:20});await CanvasWorkspace.flushAll();return !!CanvasWorkspace.doc;})()"));

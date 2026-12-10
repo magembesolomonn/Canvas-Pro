@@ -32,6 +32,11 @@ jobs:
       - name: Install and test
         shell: pwsh
         run: ./scripts/windows/test-installed.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Canvas-Pro-windows-x64
+          path: dist/windows/Canvas-Pro-*-windows-x64.exe
+          if-no-files-found: error
       - name: Verify bookmark covers and site icons
         shell: pwsh
         run: ./scripts/windows/test-bookmark-images.ps1
@@ -45,8 +50,3 @@ jobs:
         run: ./scripts/windows/test-ocr.ps1
       - name: Verify first-use and cached document conversion
         run: node scripts/windows/test-document.cjs
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Canvas-Pro-windows-x64
-          path: dist/windows/Canvas-Pro-*-windows-x64.exe
-          if-no-files-found: error
