@@ -25,12 +25,6 @@ jobs:
           npm_config_arch: arm64
       - run: npm run check
       - run: npm run build:mac
-      - name: Run unit tests after building the native helpers
-        run: |
-          unit_temp=$(mktemp -d /private/tmp/canvas-release-unit.XXXXXX)
-          TMPDIR="$unit_temp" npm test
-      - run: npm run test:formats
-      - run: node tests/packaged-launch.cjs "$PWD/dist/Canvas Pro.app"
       - name: Package the Mac update
         shell: bash
         run: |
@@ -50,3 +44,9 @@ jobs:
           if ! grep -qxF Canvas-Pro-1.1.24-apple-silicon.dmg <<< "$assets"; then
             gh release upload "$RELEASE_TAG" Canvas-Pro-1.1.24-apple-silicon.dmg --repo "$GITHUB_REPOSITORY"
           fi
+      - name: Run unit tests without runner CPU contention
+        run: |
+          unit_temp=$(mktemp -d /private/tmp/canvas-release-unit.XXXXXX)
+          TMPDIR="$unit_temp" node --test --test-concurrency=1 tests/*.test.cjs
+      - run: npm run test:formats
+      - run: node tests/packaged-launch.cjs "$PWD/dist/Canvas Pro.app"
