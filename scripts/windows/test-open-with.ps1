@@ -20,14 +20,26 @@ function Wait-ForElement($description, [scriptblock]$find) {
     $titles = $desktop.FindAll($children, $all) | ForEach-Object {
         "$($_.Current.Name) [$($_.Current.ClassName), pid $($_.Current.ProcessId)]"
     }
+    Get-Process CanvasHost, OpenWith, rundll32, RuntimeBroker, notepad -ErrorAction SilentlyContinue |
+        Format-Table ProcessName, Id, MainWindowHandle | Out-Host
     throw "Timed out waiting for $description. Desktop windows: $($titles -join ', ')"
 }
 
 $chooser = Wait-ForElement 'the Open With chooser' {
     $picker = @(Get-Process OpenWith -ErrorAction SilentlyContinue)
-    $desktop.FindAll($children, $all) | Where-Object {
+    $known = $desktop.FindAll($children, $all) | Where-Object {
         $_.Current.Name -match '^(Open with|How do you want to open|Select an app)' -or
         ($picker.Id -contains $_.Current.ProcessId)
+    } | Select-Object -First 1
+    if ($known) { return $known }
+    $desktop.FindAll($descendants, $all) | Where-Object {
+        $_.Current.Name -match '^(How do you want to open (this|the)|Select an app to open)'
+    } | ForEach-Object {
+        $parent = [Windows.Automation.TreeWalker]::ControlViewWalker.GetParent($_)
+        while ($parent -and $parent.Current.ControlType -ne [Windows.Automation.ControlType]::Window) {
+            $parent = [Windows.Automation.TreeWalker]::ControlViewWalker.GetParent($parent)
+        }
+        $parent
     } | Select-Object -First 1
 }
 $notepad = Wait-ForElement 'Notepad in the Open With chooser' {

@@ -42,6 +42,7 @@ class CanvasHost {
             }
             if (args.Length == 3 && args[0] == "--preview") return PreviewWindow.Show(args[1], args[2]);
             if (args.Length == 3 && args[0] == "--open-with") {
+                Application.OleRequired();
                 var info = new OpenAsInfo { File = args[1], Flags = OpenWithExecute };
                 var owner = new IntPtr(long.Parse(args[2], System.Globalization.CultureInfo.InvariantCulture));
                 int result = SHOpenWithDialog(owner, ref info);
