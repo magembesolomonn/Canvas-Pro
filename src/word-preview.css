@@ -1,0 +1,14 @@
+body {
+  margin: 0;
+  padding: 16px;
+}
+
+#word-pages > .docx-wrapper {
+  background: transparent;
+  padding: 0;
+  gap: 16px;
+}
+
+#word-pages > .docx-wrapper > section.docx {
+  margin: 0;
+}

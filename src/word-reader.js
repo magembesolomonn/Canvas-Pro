@@ -6,9 +6,36 @@ function mountWordReader(asset){
  const article=el('article','document-reader word-reader','Reading document…');
  element.append(documentActions(asset),article);
  const controller=new AbortController(),images=new Map();
- let worker,timer;
+ let worker,timer,frame,frameMessage;
  function stopWorker(){clearTimeout(timer);worker?.terminate();worker=null;}
- function fail(message){stopWorker();article.textContent=message+' Use Quick Look or open the original.';}
+ function removeFrame(){
+  if(frameMessage)removeEventListener('message',frameMessage);
+  frame?.remove();
+ }
+ function fail(message){stopWorker();removeFrame();article.textContent=message+' Try the system preview or open the original.';}
+ function renderPages(files){
+  frame=el('iframe','word-preview-frame');
+  frame.title=asset.name;
+  frame.setAttribute('sandbox','allow-scripts');
+  frame.hidden=true;
+  frame.src='asset://word-viewer/';
+  frame.addEventListener('load',()=>{
+   frame.contentWindow.postMessage({type:'word-preview-document',files},'*');
+  },{once:true});
+  frameMessage=event=>{
+   if(event.source!==frame.contentWindow||event.origin!=='null')return;
+   if(event.data==='word-preview-ready'){
+    clearTimeout(timer);
+    element.classList.add('paged-document-viewer');
+    article.remove();
+    frame.hidden=false;
+   }else if(event.data==='word-preview-error')fail('Could not lay out the Word document.');
+   else if(event.data==='word-preview-close')closePreview();
+  };
+  addEventListener('message',frameMessage);
+  timer=setTimeout(()=>fail('Document layout timed out.'),20000);
+  element.append(frame);
+ }
  function render(files){
   const xml=name=>{
    if(!files[name])return null;
@@ -98,13 +125,16 @@ function mountWordReader(asset){
   worker.onmessage=event=>{
    stopWorker();
    if(event.data.type!=='result'){fail('Could not unpack the document.');return;}
-   try{render(event.data.files);}catch{fail('Could not read the document content.');}
+   try{
+    if(asset.ext==='docx')renderPages(event.data.files);
+    else render(event.data.files);
+   }catch{fail('Could not read the document content.');}
   };
   worker.postMessage({bytes},[bytes]);
  }
  load().catch(()=>{if(!controller.signal.aborted)fail('Could not read the document.');});
  return {element,dispose(){
-  controller.abort();stopWorker();
+  controller.abort();stopWorker();removeFrame();
   for(const url of images.values())URL.revokeObjectURL(url);
   element.remove();
  }};

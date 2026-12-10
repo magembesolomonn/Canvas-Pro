@@ -25,6 +25,8 @@ Rename-Item "$runtime/electron.exe" 'Canvas Pro.exe'
 Remove-Item "$runtime/resources/default_app.asar"
 $appDir = New-Item -ItemType Directory "$runtime/resources/app"
 foreach ($folder in 'electron','src','chrome-extension') { Copy-Item $folder $appDir -Recurse }
+node scripts/bundle-word-preview.cjs $appDir.FullName
+if ($LASTEXITCODE) { throw 'Word preview bundling failed.' }
 @{ name='canvas-pro'; productName='Canvas Pro'; version=$version; main='electron/main.cjs' } | ConvertTo-Json | Set-Content -Encoding ascii "$appDir/package.json"
 $extractorArchive = Join-Path $build 'lessmsi.zip'
 curl.exe --fail --location --retry 3 --output $extractorArchive 'https://github.com/activescott/lessmsi/releases/download/v2.12.10/lessmsi-v2.12.10.zip'
@@ -43,7 +45,7 @@ $contracts = foreach ($name in 'Windows.Foundation.UniversalApiContract','Window
   if (!$contract) { throw "Windows SDK contract missing: $name" }
   "/reference:$($contract.FullName)"
 }
-& $csc @contracts "/reference:$framework/System.Xaml.dll" "/reference:$framework/Facades/System.Threading.Tasks.dll" "/reference:$framework/Facades/System.Runtime.InteropServices.WindowsRuntime.dll" "/reference:$framework/Facades/System.Runtime.dll" "/reference:$($winRuntime.FullName)" "/reference:$framework/PresentationCore.dll" "/reference:$framework/WindowsBase.dll" /nologo /target:exe /platform:x64 /reference:System.Windows.Forms.dll /reference:System.Drawing.dll "/out:$runtime/CanvasHost.exe" $hostSource (Join-Path $PSScriptRoot CaptureHost.cs) (Join-Path $PSScriptRoot PreviewWindow.cs) (Join-Path $PSScriptRoot ShareWindow.cs) (Join-Path $PSScriptRoot BookmarkImage.cs)
+& $csc @contracts "/reference:$framework/System.Xaml.dll" "/reference:$framework/Facades/System.Threading.Tasks.dll" "/reference:$framework/Facades/System.Runtime.InteropServices.WindowsRuntime.dll" "/reference:$framework/Facades/System.Runtime.dll" "/reference:$($winRuntime.FullName)" "/reference:$framework/PresentationCore.dll" "/reference:$framework/WindowsBase.dll" /nologo /target:exe /platform:x64 /reference:System.Windows.Forms.dll /reference:System.Drawing.dll "/out:$runtime/CanvasHost.exe" $hostSource (Join-Path $PSScriptRoot CaptureHost.cs) (Join-Path $PSScriptRoot PreviewWindow.cs) (Join-Path $PSScriptRoot AssociatedApps.cs) (Join-Path $PSScriptRoot ShareWindow.cs) (Join-Path $PSScriptRoot BookmarkImage.cs)
 if ($LASTEXITCODE) { throw 'Native helper build failed.' }
 node scripts/windows/host-manifest.cjs $runtime
 if ($LASTEXITCODE) { throw 'Native messaging manifest failed.' }

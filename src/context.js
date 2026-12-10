@@ -1,4 +1,31 @@
 let actionTarget=null;
+async function chooseFileApplication(id){
+ if(api.platform!=='win32')return api.openFileWith(id);
+ const dialog=$('#open-with-dialog'),list=$('#open-with-apps'),status=$('#open-with-status');
+ if(dialog.open)return;
+ const asset=assetById.get(id);
+ if(!asset)return;
+ $('#open-with-file-name').textContent=asset.name;
+ status.hidden=false;
+ status.textContent='Finding apps…';
+ list.replaceChildren();
+ const choose=application=>{
+  dialog.close();
+  return api.openFileWith(id,application);
+ };
+ const browse=()=>safe(()=>choose(null));
+ $('#open-with-browse').onclick=browse;
+ dialog.showModal();
+ const apps=await api.openWithApps(id).catch(()=>[]);
+ if(!dialog.open||$('#open-with-browse').onclick!==browse)return;
+ status.hidden=apps.length>0;
+ status.textContent='Choose Browse to find an app.';
+ for(const {application,name} of apps){
+  const button=action(name,()=>choose(application));
+  button.type='button';
+  list.append(button);
+ }
+}
 const fileCount=(n)=>n+' '+(n===1?'file':'files');
 function showActionDialog(mode,ids=[],name=''){
  stopHover();const icon=$('#action-form .creation-icon');if(icon)icon.hidden=mode!=='new-collection';const titles={tags:'Add tags',rename:'Rename file','rename-many':'Rename files','rename-tag':'Rename tag','new-collection':'New collection','rename-collection':'Rename collection'};actionTarget={mode,ids:[...ids],name};$('#action-title').textContent=titles[mode];$('#action-description').textContent=mode==='tags'?'Add tags to '+ids.length+' selected '+(ids.length===1?'file.':'files.'):mode==='rename-many'?'Rename '+ids.length+' files. {name} keeps each current name; {n} adds its number.':mode==='rename-tag'?'Every file with this tag gets the new name.':mode==='new-collection'?'Create a collection and add the selected files.':mode==='rename-collection'?'Files and their metadata stay in this collection.':'Change the display name in your library.';const input=$('#action-value');input.value=mode==='rename'?(assetById.get(ids[0])?.name||''):mode==='rename-tag'?name:'';input.maxLength=mode==='tags'?2000:mode==='rename'||mode==='rename-many'?255:120;input.placeholder=mode==='tags'?'Tags, separated by commas':mode==='rename-many'?'Holiday {n}':mode==='rename-tag'?'New tag name':'Name';input.setAttribute('aria-label',mode==='tags'?'Tags':mode==='rename-many'?'Name pattern':'Name');$('#action-error').textContent='';$('#action-dialog').showModal();input.focus();input.select();
@@ -33,6 +60,7 @@ async function handleContextAction(command){
  case 'reveal':await api.reveal(ids[0]);break;
  case 'copy-path':await api.copyPath(ids[0]);notify('Path copied');break;
  case 'open':await api.openFile(ids[0]);break;
+ case 'open-with':await chooseFileApplication(ids[0]);break;
  case 'source':await api.openLink(ids[0]);break;
  case 'copy-source':await api.copySource(ids[0]);notify('Source URL copied.');break;
  case 'delete-permanently':await deleteSelectedPermanently(ids);break;

@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src asset://word-viewer; style-src asset://word-viewer 'unsafe-inline'; img-src blob: data:; font-src blob: data:; base-uri 'none'; form-action 'none'">
+  <title>Word document preview</title>
+  <link rel="stylesheet" href="word-preview.css">
+  <script defer src="jszip.js"></script>
+  <script defer src="docx-preview.js"></script>
+  <script defer src="word-preview.js"></script>
+</head>
+<body><div id="word-styles" hidden></div><main id="word-pages"></main></body>
+</html>

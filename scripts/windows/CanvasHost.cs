@@ -28,6 +28,10 @@ class CanvasHost {
                 return 0;
             }
             if (args.Length == 3 && args[0] == "--preview") return PreviewWindow.Show(args[1], args[2]);
+            if (args.Length == 2 && args[0] == "--associated-apps") {
+                AssociatedApps.List(args[1]);
+                return 0;
+            }
             if (args.Length == 1 && args[0] == "--share") {
                 var paths = new System.Collections.Generic.List<string>();
                 string line;

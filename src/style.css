@@ -1750,6 +1750,19 @@ dialog {
   height: calc(100% - 50px);
   border: 0;
 }
+.paged-document-viewer {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+#preview-content .paged-document-viewer > iframe {
+  flex: 1;
+  min-height: 0;
+  height: auto;
+}
+#preview-content .word-preview-frame {
+  background: transparent;
+}
 .model-viewer {
   overflow: hidden;
   background: radial-gradient(ellipse at center, #34373d, #202124 75%);
@@ -1809,6 +1822,15 @@ dialog {
   padding: 10px;
   background: var(--panel);
   z-index: 1;
+}
+#open-with-apps {
+  max-height: 40vh;
+  overflow: auto;
+  display: grid;
+  gap: 6px;
+}
+#open-with-apps button {
+  text-align: left;
 }
 .format-status {
   padding: 40px;

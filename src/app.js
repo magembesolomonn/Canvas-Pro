@@ -871,7 +871,8 @@ function mountRasterPreview(a,unsupported){
 }
 function documentActions(asset){
  const bar=el('div','reader-toolbar');
- bar.append(action(api.platform==='win32'?'Windows preview':'Quick Look',()=>safe(()=>api.quickLook(asset.id))),action('Open original',()=>api.openFile(asset.id)));
+ bar.append(action(api.platform==='win32'?'Windows preview':'Quick Look',()=>api.quickLook(asset.id)),action('Open original',()=>api.openFile(asset.id)));
+ if(['darwin','win32'].includes(api.platform))bar.append(action('Open With…',()=>chooseFileApplication(asset.id)));
  return bar;
 }
 function renderPreview(){previewPlayer?.dispose();previewPlayer=null;const a=current();if(!a)return;const scope=previewScope||visible;const i=scope.findIndex(x=>x.id===a.id),total=pagedCatalog&&!previewScope?catalogTotal:scope.length;$('#preview').setAttribute('aria-label','Preview: '+a.name);$('#preview-file-name').textContent=a.name;$('#preview-index').textContent=(i+1).toLocaleString()+' / '+total.toLocaleString();$('#previous').disabled=i<=0;$('#next').disabled=i>=total-1;
@@ -882,6 +883,13 @@ function renderPreview(){previewPlayer?.dispose();previewPlayer=null;const a=cur
 if(['doc','docx','rtf','odt'].includes(a.ext)){
  previewPlayer=mountWordReader(a);
  content.append(previewPlayer.element);
+}else if(kind(a)==='pdf'){
+ const viewer=el('div','document-viewer paged-document-viewer');
+ const frame=el('iframe','document-pdf');
+ frame.title=a.name;
+ frame.src='asset://file/'+a.id+'#view=FitH&pagemode=none';
+ viewer.append(documentActions(a),frame);
+ content.append(viewer);
 }else if(['xlsx','pptx'].includes(a.ext)){
  previewPlayer=mountOfficeReader(a);
  content.append(previewPlayer.element);
@@ -910,7 +918,7 @@ if(['doc','docx','rtf','odt'].includes(a.ext)){
  image.src='asset://preview/'+a.id;
  viewer.append(image);
  content.append(viewer);
-}else if(SmartCards.isNote(a)){previewPlayer=SmartCards.mountNote(a);content.append(previewPlayer.element);}else if(CanvasFormats.supports(a.ext)){previewPlayer=CanvasFormats.mount(a);content.append(previewPlayer.element);}else if(['video','audio'].includes(kind(a))){previewPlayer=createPlayer(a);content.append(previewPlayer.element);}else if(kind(a)==='image'){previewPlayer=mountRasterPreview(a,unsupported);content.append(previewPlayer.element);}else if(kind(a)==='pdf'){const frame=el('iframe');frame.title=a.name;frame.src='asset://file/'+a.id;content.append(frame);}else if(kind(a)==='link'){previewPlayer=mountBookmark(a);content.append(previewPlayer.element);}else if(['md','txt','json','csv','css','js','ts','xml','log'].includes(a.ext)&&a.size<=2*1024*1024){const text=el('pre','text-preview','Loading…');content.append(text);api.readText(a.id).then(value=>{if(text.isConnected)text.textContent=value;}).catch(e=>{text.textContent=e.message;});}else {const img=el('img','image-preview');img.alt=a.name;img.src='asset://preview/'+a.id;img.onerror=()=>{if(img.parentElement!==content)return;unsupported();const message=content.querySelector('.unsupported p');if(message)message.textContent=['swf','epub'].includes(a.ext)?'This format needs a compatible preview plugin. Importing, organizing and exporting remain available.':'No compatible preview decoder is available for this file on this Mac.';};content.append(img);}
+}else if(SmartCards.isNote(a)){previewPlayer=SmartCards.mountNote(a);content.append(previewPlayer.element);}else if(CanvasFormats.supports(a.ext)){previewPlayer=CanvasFormats.mount(a);content.append(previewPlayer.element);}else if(['video','audio'].includes(kind(a))){previewPlayer=createPlayer(a);content.append(previewPlayer.element);}else if(kind(a)==='image'){previewPlayer=mountRasterPreview(a,unsupported);content.append(previewPlayer.element);}else if(kind(a)==='link'){previewPlayer=mountBookmark(a);content.append(previewPlayer.element);}else if(['md','txt','json','csv','css','js','ts','xml','log'].includes(a.ext)&&a.size<=2*1024*1024){const text=el('pre','text-preview','Loading…');content.append(text);api.readText(a.id).then(value=>{if(text.isConnected)text.textContent=value;}).catch(e=>{text.textContent=e.message;});}else {const img=el('img','image-preview');img.alt=a.name;img.src='asset://preview/'+a.id;img.onerror=()=>{if(img.parentElement!==content)return;unsupported();const message=content.querySelector('.unsupported p');if(message)message.textContent=['swf','epub'].includes(a.ext)?'This format needs a compatible preview plugin. Importing, organizing and exporting remain available.':'No compatible preview decoder is available for this file on this Mac.';};content.append(img);}
  showThumbnailDimensions(a,content);
 }
 async function openPaletteAsset(asset){
