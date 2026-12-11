@@ -220,16 +220,30 @@ async function exercise(testMode){
       const pale=(r,g,b)=>r>215&&g>175&&g<246&&r-g>8&&g-b>3;
       const orange=(r,g,b)=>r>135&&r<245&&g<125&&b<65;
       const brown=(r,g,b)=>r>32&&r<125&&g>17&&g<90&&b<75&&r-g>11;
-      let left=width,right=0,top=height,bottom=0,background=0;
+      const paleColumns=new Uint32Array(width);
       for(let y=0;y<height;y++){
        for(let x=0;x<width;x++){
         const i=(y*width+x)*4;
-        if(!pale(pixels[i],pixels[i+1],pixels[i+2]))continue;
-        left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,y);bottom=Math.max(bottom,y);background++;
+        if(pale(pixels[i],pixels[i+1],pixels[i+2]))paleColumns[x]++;
        }
       }
-      if(background<1000)return null;
-      const pageWidth=right-left+1,pageHeight=bottom-top+1;
+      let current=0,left=0,right=0;
+      for(let x=0;x<width;x++){
+       if(paleColumns[x]<height/3)current=0;
+       else if(++current>right-left){
+        right=x+1;left=right-current;
+       }
+      }
+      if(right-left<40)return null;
+      let top=height,bottom=0,background=0;
+      for(let y=0;y<height;y++){
+       for(let x=left;x<right;x++){
+        const i=(y*width+x)*4;
+        if(!pale(pixels[i],pixels[i+1],pixels[i+2]))continue;
+        top=Math.min(top,y);bottom=Math.max(bottom,y);background++;
+       }
+      }
+      const pageWidth=right-left,pageHeight=bottom-top+1;
       function coverage(x1,y1,x2,y2,match){
        let total=0,marks=0;
        for(let y=Math.round(top+y1*pageHeight);y<top+y2*pageHeight;y++){
@@ -249,11 +263,14 @@ async function exercise(testMode){
        footer:coverage(0.05,0.95,0.95,0.99,orange)
       };
      })()`);
-     if(preview?.footer>50)break;
+     if(matchesLetter(preview))break;
      await wait(350);
     }
-    assert.ok(preview&&preview.portrait>650&&preview.portrait<770&&preview.background>600&&
-     preview.title>15&&preview.cap>65&&preview.footer>50,
+    function matchesLetter(result){
+     return result&&result.portrait>650&&result.portrait<770&&result.background>600&&
+      result.title>15&&result.cap>65&&result.footer>50;
+    }
+    assert.ok(matchesLetter(preview),
      'The rendered letter must show the A4 page, pale background, title, cap artwork and orange footer: '+JSON.stringify(preview));
     console.log('WINDOWS_STUDENT_WARNING_LETTER_LAYOUT_OK',JSON.stringify(preview));
     const probes=[];
