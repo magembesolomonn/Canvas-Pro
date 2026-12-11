@@ -71,7 +71,7 @@ for(const ext of ['doc','avif','jpeg','wav','ogg','aepx']){
    if(['avif','jpeg'].includes('${ext}')&&content.querySelector('.raster-preview img')?.naturalWidth)return true;
    const audio=content.querySelector('audio');
    if(audio?.readyState>=2&&audio.duration>0){await audio.play();audio.pause();return true;}
-   if('${ext}'==='aepx'&&content.textContent.includes('Open original')&&content.textContent.includes('Quick Look'))return true;
+   if('${ext}'==='aepx'&&content.querySelector('.reader-toolbar')?.textContent==='Open With…')return true;
    await new Promise(r=>setTimeout(r,30));
   }
   return content.textContent.slice(-250);
@@ -107,6 +107,17 @@ assert.ok(await waitFor(()=>wordFrame.executeJavaScript(`(()=>{
 assert.ok(await waitFor(()=>wordFrame.executeJavaScript("!!document.querySelector('#word-pages svg image')?.getAttribute('href')?.startsWith('blob:')")),'Embedded image did not load');
 await wordFrame.executeJavaScript("document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));true");
 assert.ok(await waitFor(()=>run("$('#preview').hidden")),'Escape should close the Word preview');
+const layoutFixture=path.join(folder,'Floating Word layout.docx');
+const floatingBox='<w:p><w:r><w:pict><v:shape id="FloatingTitle" style="position:absolute;width:108pt;height:24pt" fillcolor="#f9e7d8"><v:textbox><w:txbxContent><w:p><w:r><w:t>Floating title</w:t></w:r></w:p></w:txbxContent></v:textbox></v:shape></w:pict></w:r></w:p>';
+const complexParts={...parts,'word/document.xml':strToU8(strFromU8(parts['word/document.xml']).replace('<w:body>','<w:body>'+floatingBox))};
+fs.writeFileSync(layoutFixture,zipSync(complexParts));
+await run(`api.importPaths(${JSON.stringify([layoutFixture])},null).then(()=>refresh())`);
+await run("select(assets.find(asset=>asset.name==='Floating Word layout.docx').id);openPreview()");
+assert.ok(await waitFor(()=>run("!!$('#preview-content .word-preview-frame:not([hidden])')")),'System Word layout preview did not load');
+const systemWordFrame=win.webContents.mainFrame.frames.find(frame=>frame.url==='asset://word-viewer/');
+assert.ok(await systemWordFrame.executeJavaScript("document.querySelector('.system-word-pages')?.textContent.includes('Floating title')"),'The system layout should preserve floating text boxes');
+assert.equal(await run("$('#preview-content .reader-toolbar').textContent"),'Open With…');
+await run('closePreview()');
 await run("select(assets.find(asset=>asset.ext==='pdf').id);openPreview()");
 assert.ok(await waitFor(()=>win.webContents.mainFrame.framesInSubtree.some(frame=>frame.url.startsWith('chrome-extension://')&&frame.url.endsWith('/index.html'))),'Chromium PDF viewer did not load');
 const menus=[];

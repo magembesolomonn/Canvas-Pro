@@ -1787,6 +1787,20 @@ dialog {
   user-select: text;
 }
 .word-reader p { white-space: pre-wrap; }
+.word-preview-status {
+  margin: 10px 16px;
+  text-align: center;
+  color: var(--muted);
+}
+.word-first-page {
+  display: flex;
+  flex-direction: column;
+}
+.word-first-page > .project-preview {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+}
 .project-preview {
   display: block;
   max-width: 100%;

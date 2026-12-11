@@ -89,6 +89,12 @@ static napi_value applicationsForFile(napi_env env, napi_callback_info info) {
             napi_create_string_utf8(env, name.UTF8String, NAPI_AUTO_LENGTH, &applicationName);
             napi_set_named_property(env, entry, "path", applicationPath);
             napi_set_named_property(env, entry, "name", applicationName);
+            NSString *identifier = [NSBundle bundleWithURL:application].bundleIdentifier;
+            if (identifier.length) {
+                napi_value bundleIdentifier;
+                napi_create_string_utf8(env, identifier.UTF8String, NAPI_AUTO_LENGTH, &bundleIdentifier);
+                napi_set_named_property(env, entry, "bundleIdentifier", bundleIdentifier);
+            }
             napi_set_element(env, result, index++, entry);
         }
     }

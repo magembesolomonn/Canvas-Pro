@@ -12,3 +12,12 @@ body {
 #word-pages > .docx-wrapper > section.docx {
   margin: 0;
 }
+
+.system-word-pages {
+  margin-inline: auto;
+  background: white;
+}
+
+.system-word-pages > div {
+  isolation: isolate;
+}

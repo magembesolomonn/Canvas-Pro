@@ -1,6 +1,6 @@
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),assert=require('node:assert/strict');
 const {spawn,execFileSync}=require('node:child_process');
-const {zipSync,strToU8}=require('fflate');
+const {zipSync,unzipSync,strToU8,strFromU8}=require('fflate');
 const install=process.argv[2],profile=fs.mkdtempSync(path.join(os.tmpdir(),'canvas-smoke-'));
 const pkg=require('../../package.json');
 const exe=path.join(install,'Canvas Pro.exe');
@@ -26,18 +26,19 @@ function pdfFixture(){
  return source+'trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n'+xref+'\n%%EOF\n';
 }
 
-function registerOpenWithFixture(){
- const title='Canvas Open With Test App';
+let nextProbe=0;
+function registerOpenWithFixture({title='Canvas Open With Test App',ext='txt',cache=false,missing=false}={}){
  const source=path.join(profile,'OpenWithProbe.cs');
- const program=path.join(profile,title+'.exe');
- const proof=path.join(profile,'open-with-proof.txt');
- const progId='CanvasPro.OpenWithTest.'+process.pid;
+ const installed=fs.mkdtempSync(path.join(cache?profile:process.env.LOCALAPPDATA,'CanvasProOpenWithTest-'));
+ const program=path.join(installed,title+'.exe');
+ const proof=path.join(installed,'open-with-proof.txt');
+ const progId='CanvasPro.OpenWithTest.'+process.pid+'.'+(++nextProbe);
  const programKey='HKCU\\Software\\Classes\\'+progId;
- const fileKey='HKCU\\Software\\Classes\\.txt\\OpenWithProgids';
+ const fileKey='HKCU\\Software\\Classes\\.'+ext+'\\OpenWithProgids';
  fs.writeFileSync(source,`using System;
 using System.IO;
 using System.Reflection;
-[assembly: AssemblyTitle("Canvas Open With Test App")]
+[assembly: AssemblyTitle(${JSON.stringify(title)})]
 public static class OpenWithProbe {
  public static int Main(string[] args) {
   if (args.Length != 1) return 1;
@@ -49,13 +50,14 @@ public static class OpenWithProbe {
  }
 }`);
  const csc=path.join(process.env.WINDIR,'Microsoft.NET/Framework64/v4.0.30319/csc.exe');
- execFileSync(csc,['/nologo','/target:winexe','/out:'+program,source]);
+ if(!missing)execFileSync(csc,['/nologo','/target:winexe','/out:'+program,source]);
  const reg=(...args)=>execFileSync('reg.exe',args,{windowsHide:true});
  reg('add',programKey+'\\shell\\open\\command','/ve','/d','"'+program+'" "%1"','/f');
  reg('add',fileKey,'/v',progId,'/t','REG_NONE','/f');
  return {title,proof,dispose(){
   reg('delete',fileKey,'/v',progId,'/f');
   reg('delete',programKey,'/f');
+  fs.rmSync(installed,{recursive:true,force:true,maxRetries:5,retryDelay:250});
  }};
 }
 
@@ -120,7 +122,25 @@ async function exercise(testMode){
     '_rels/.rels':strToU8('<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="document" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'),
     'word/document.xml':strToU8('<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:rPr><w:b/></w:rPr><w:t>Windows Word preview</w:t></w:r></w:p><w:sectPr><w:pgSz w:w="12240" w:h="15840"/></w:sectPr></w:body></w:document>')
    }));
-   await evaluate('api.importPaths('+JSON.stringify([fixture,path.join(path.dirname(fixture),'Native-preview.psd'),path.join(path.dirname(fixture),'Preview.epub'),word,pdf,openWith])+',null).then(()=>refresh())');
+   const layout=path.join(profile,'Word floating layout.docx');
+   const wordParts=unzipSync(fs.readFileSync(word));
+   wordParts['word/document.xml']=strToU8(strFromU8(wordParts['word/document.xml'])
+    .replace('<w:body>','<w:body><w:p><w:r><w:pict><v:shape xmlns:v="urn:schemas-microsoft-com:vml" style="position:absolute;width:120pt;height:24pt"><v:textbox><w:txbxContent><w:p><w:r><w:t>Floating title</w:t></w:r></w:p></w:txbxContent></v:textbox></v:shape></w:pict></w:r></w:p>'));
+   const data=await evaluate(`(()=>{
+    const canvas=document.createElement('canvas');
+    canvas.width=240;canvas.height=340;
+    const ctx=canvas.getContext('2d');
+    ctx.fillStyle='#f8e5d8';ctx.fillRect(0,0,240,340);
+    ctx.fillStyle='#ca4e00';ctx.fillRect(18,24,100,12);
+    ctx.fillStyle='#452b15';ctx.fillRect(18,65,140,9);
+    return canvas.toDataURL().split(',')[1];
+   })()`);
+   wordParts['docProps/thumbnail.png']=Buffer.from(data,'base64');
+   fs.writeFileSync(layout,zipSync(wordParts));
+   const letter=process.env.CANVAS_WORD_LAYOUT_FIXTURE;
+   const paths=[fixture,path.join(path.dirname(fixture),'Native-preview.psd'),path.join(path.dirname(fixture),'Preview.epub'),word,pdf,openWith,layout];
+   if(letter)paths.push(letter);
+   await evaluate('api.importPaths('+JSON.stringify(paths)+',null).then(()=>refresh())');
   }
   for(let i=0;i<40&&!await evaluate("!!document.querySelector('.card')");i++)await wait(250);
   assert.equal(await evaluate("api.appVersion ? api.appVersion() : api.version()"),pkg.version);
@@ -134,11 +154,75 @@ async function exercise(testMode){
   await until("document.querySelector('.raster-preview img')?.naturalWidth===64",'decoded PSD composite');
   await evaluate("closePreview();select(assets.find(asset=>asset.ext==='epub').id);openPreview();true");
   await until("!!document.querySelector('.document-reader')",'EPUB contents');
-  await evaluate("closePreview();select(assets.find(asset=>asset.ext==='docx').id);openPreview();true");
+  await evaluate("closePreview();select(assets.find(asset=>asset.name==='Word preview.docx').id);openPreview();true");
   await until("!!document.querySelector('.word-preview-frame:not([hidden])')",'Word page preview');
   console.log('WINDOWS_DOCX_PAGE_PREVIEW_OK');
   assert.ok(await evaluate("[...document.querySelectorAll('#preview-content button')].some(button=>button.textContent==='Open With…')"));
   if(testMode)assert.ok((await evaluate('openLibraryItemMenu([selected])')).some(item=>item.id==='open-with'));
+  if(testMode){
+   await evaluate("closePreview();select(assets.find(asset=>asset.name==='Word floating layout.docx').id);openPreview();true");
+   await until("!!document.querySelector('.word-first-page img')?.naturalWidth",'first-page thumbnail for a Word file with a floating layout');
+   assert.equal(await evaluate("document.querySelector('#preview-content .reader-toolbar').textContent"),'Open With…');
+   assert.deepEqual(await evaluate(`(()=>{
+    const image=document.querySelector('.word-first-page img');
+    const canvas=document.createElement('canvas');
+    const ctx=canvas.getContext('2d');
+    ctx.drawImage(image,0,0);
+    return [
+     [...ctx.getImageData(2,2,1,1).data],
+     [...ctx.getImageData(20,26,1,1).data]
+    ];
+   })()`),[[248,229,216,255],[202,78,0,255]],'The first-page image must preserve the page and artwork colors');
+   console.log('WINDOWS_WORD_LAYOUT_THUMBNAIL_OK');
+   if(process.env.CANVAS_WORD_LAYOUT_FIXTURE){
+    await evaluate("closePreview();select(assets.find(asset=>asset.name==='Student-Warning-Letter-A4.docx').id);openPreview();true");
+    await until("!!document.querySelector('.word-first-page img')?.naturalWidth || !!document.querySelector('.word-reader .word-preview-status')",'Student Warning Letter preview');
+    const preview=await evaluate(`(()=>{
+     const image=document.querySelector('.word-first-page img');
+     if(image){
+      const canvas=document.createElement('canvas');canvas.width=100;canvas.height=100;
+      const ctx=canvas.getContext('2d');ctx.drawImage(image,0,0,100,100);
+      const pixels=ctx.getImageData(0,0,100,100).data;
+      let pale=0,orange=0;
+      for(let i=0;i<pixels.length;i+=4){
+       const [r,g,b,a]=pixels.subarray(i,i+4);
+       if(a>200&&r>215&&g>175&&g<246&&r-g>8&&g-b>3)pale++;
+       if(a>200&&r>135&&r<245&&g<130&&b<70)orange++;
+      }
+      return {mode:'first-page',width:image.naturalWidth,height:image.naturalHeight,pale,orange};
+     }
+     const text=document.querySelector('.word-reader').textContent;
+     return {mode:'simplified',heading:/STUDENT\\s*WARNING/i.test(text),subject:/OFFICIAL WARNING REGARDING STUDENT/i.test(text)};
+    })()`);
+    assert.equal(await evaluate("document.querySelector('#preview-content .reader-toolbar').textContent"),'Open With…');
+    if(preview.mode==='first-page')assert.ok(preview.height>preview.width&&preview.pale>1500&&preview.orange<6000,'The letter thumbnail did not preserve its portrait page and pale background');
+    else assert.ok(preview.heading&&preview.subject,'The simplified letter preview dropped the heading or subject');
+    console.log('WINDOWS_STUDENT_WARNING_LETTER',JSON.stringify(preview));
+    const probes=[];
+    try{
+     const installed=registerOpenWithFixture({title:'Installed Compatible DOCX Reader',ext:'docx'});
+     probes.push(installed);
+     const cached=registerOpenWithFixture({title:'Cached Development DOCX Helper',ext:'docx',cache:true});
+     probes.push(cached);
+     const missing=registerOpenWithFixture({title:'Missing DOCX Reader',ext:'docx',missing:true});
+     probes.push(missing);
+     const incompatible=registerOpenWithFixture({title:'Installed PDF Reader',ext:'pdf'});
+     probes.push(incompatible);
+     const host=path.join(install,'CanvasHost.exe');
+     const raw=execFileSync(host,['--associated-apps',process.env.CANVAS_WORD_LAYOUT_FIXTURE],{encoding:'utf8',windowsHide:true});
+     const registered=raw.split(/\r?\n/).filter(Boolean).map(line=>Buffer.from(line.split('\t')[1],'base64').toString('utf8'));
+     assert.ok(registered.includes(installed.title)&&registered.includes(cached.title),'Both compatible registry probes must be visible before filtering');
+     await evaluate("(async()=>{ await chooseFileApplication(selected); })()");
+     const buttons=await evaluate("[...document.querySelectorAll('#open-with-apps button')].map(button=>button.textContent)");
+     assert.ok(buttons.includes(installed.title),'A compatible installed app was missing from the DOCX chooser');
+     for(const probe of [cached,missing,incompatible])assert.ok(!buttons.includes(probe.title),'The chooser showed '+probe.title);
+     await evaluate("document.querySelector('#open-with-dialog').close();true");
+     console.log('WINDOWS_OPEN_WITH_INSTALLED_COMPATIBLE_APPS_ONLY_OK');
+    }finally{
+     for(const probe of probes.reverse())probe.dispose();
+    }
+   }
+  }
   await evaluate("closePreview();select(assets.find(asset=>asset.ext==='pdf').id);openPreview();true");
   let painted=false;
   for(let i=0;i<40&&!painted;i++){

@@ -12,15 +12,15 @@ function mountWordReader(asset){
   if(frameMessage)removeEventListener('message',frameMessage);
   frame?.remove();
  }
- function fail(message){stopWorker();removeFrame();article.textContent=message+' Try the system preview or open the original.';}
- function renderPages(files){
+ function fail(message){stopWorker();removeFrame();article.textContent=message+' Use Open With… to view the original.';}
+ function renderPages(payload,fallback){
   frame=el('iframe','word-preview-frame');
   frame.title=asset.name;
   frame.setAttribute('sandbox','allow-scripts');
   frame.hidden=true;
   frame.src='asset://word-viewer/';
   frame.addEventListener('load',()=>{
-   frame.contentWindow.postMessage({type:'word-preview-document',files},'*');
+   frame.contentWindow.postMessage({type:'word-preview-document',...payload},'*');
   },{once:true});
   frameMessage=event=>{
    if(event.source!==frame.contentWindow||event.origin!=='null')return;
@@ -29,12 +29,50 @@ function mountWordReader(asset){
     element.classList.add('paged-document-viewer');
     article.remove();
     frame.hidden=false;
-   }else if(event.data==='word-preview-error')fail('Could not lay out the Word document.');
+   }else if(event.data==='word-preview-error')fallback();
    else if(event.data==='word-preview-close')closePreview();
   };
   addEventListener('message',frameMessage);
-  timer=setTimeout(()=>fail('Document layout timed out.'),20000);
+  timer=setTimeout(fallback,20000);
   element.append(frame);
+ }
+ async function renderWordPages(files){
+  const complex=Object.entries(files).some(([name,bytes])=>
+   /^word\/(?:document|header\d+|footer\d+)\.xml$/i.test(name)&&
+   /<(?:[\w.-]+:)?(?:anchor|txbxContent|background)(?=[\s/>])/i.test(new TextDecoder().decode(bytes)));
+  const simplified=()=>{
+   stopWorker();
+   removeFrame();
+   try{
+    render(files);
+    article.prepend(el('p','word-preview-status','Simplified preview. Open With… shows the original layout.'));
+   }catch{fail('Could not read the document content.');}
+  };
+  if(!complex){
+   renderPages({files},()=>fail('Could not lay out the Word document.'));
+   return;
+  }
+  if(api.platform==='darwin'){
+   const response=await fetch('asset://word-system-preview/'+asset.id,{signal:controller.signal}).catch(()=>null);
+   if(controller.signal.aborted)return;
+   if(response?.ok){
+    const system=await response.json().catch(()=>null);
+    if(controller.signal.aborted)return;
+    if(system?.html){
+     renderPages({system},simplified);
+     return;
+    }
+   }
+  }
+  const firstPage=el('img','project-preview');
+  firstPage.alt='First page of '+asset.name;
+  firstPage.src='asset://preview/'+asset.id;
+  firstPage.onload=()=>{
+   if(controller.signal.aborted)return;
+   element.classList.add('word-first-page');
+   article.replaceWith(el('p','word-preview-status','First-page preview'),firstPage);
+  };
+  firstPage.onerror=()=>{if(!controller.signal.aborted)simplified();};
  }
  function render(files){
   const xml=name=>{
@@ -126,7 +164,9 @@ function mountWordReader(asset){
    stopWorker();
    if(event.data.type!=='result'){fail('Could not unpack the document.');return;}
    try{
-    if(asset.ext==='docx')renderPages(event.data.files);
+    if(asset.ext==='docx')renderWordPages(event.data.files).catch(()=>{
+     if(!controller.signal.aborted)fail('Could not lay out the Word document.');
+    });
     else render(event.data.files);
    }catch{fail('Could not read the document content.');}
   };

@@ -765,6 +765,13 @@ app.whenReady().then(async () => {
         }
         return new Response(null,{status:415});
       }
+      if(u.hostname==='word-system-preview'){
+        if(process.platform!=='darwin')return new Response(null,{status:415});
+        const {ext,size}=library.asset(id);
+        if(ext!=='docx'||size>32*1024*1024)return new Response(null,{status:415});
+        const preview=await require('./mac-word-preview.cjs').renderMacWordPreview(library.file(id),request.signal);
+        return Response.json(preview,{headers:{'Cache-Control':'no-store','Access-Control-Allow-Origin':'null'}});
+      }
       if(u.hostname==='image-detail'){
         const size=Number(u.searchParams.get('size'));
         if(!previewSizes.has(size))return new Response(null,{status:400});
@@ -1006,11 +1013,20 @@ app.whenReady().then(async () => {
     }
     const menu=new ShareMenu(sharingItem);menu.popup({browserWindow:win});});
   ipcMain.handle('open-file',async(event,id)=>{trusted(event);const error=await shell.openPath(library.file(id));if(error)throw new Error(error);});
+  function insideDirectory(file,root){
+    const relative=path.relative(root,file);
+    return relative!==''&&relative!=='..'&&!relative.startsWith('..'+path.sep)&&!path.isAbsolute(relative);
+  }
   async function windowsOpenWithApps(file){
     const {stdout}=await run(path.join(path.dirname(process.execPath),'CanvasHost.exe'),['--associated-apps',file],{windowsHide:true,timeout:10000});
     return stdout.split(/\r?\n/).filter(Boolean).map(line=>{
       const [application,name]=line.split('\t').map(value=>Buffer.from(value,'base64').toString('utf8'));
       return {application,name};
+    }).filter(({application})=>{
+      try{
+        const real=fs.realpathSync(application);
+        return !insideDirectory(real,fs.realpathSync(app.getPath('temp')))&&!insideDirectory(real,app.getPath('userData'))&&real!==process.execPath;
+      }catch{return false;}
     }).sort((a,b)=>a.name.localeCompare(b.name));
   }
   ipcMain.handle('open-with-apps',async(event,id)=>{
@@ -1043,7 +1059,17 @@ app.whenReady().then(async () => {
     }
     if(process.platform!=='darwin')throw Error('The application chooser is unavailable on this platform.');
     const addon=path.join(__dirname,'../bin/window-shortcuts.node');
-    const apps=fs.existsSync(addon)?require(addon).applicationsForFile?.(Buffer.from(file))||[]:[];
+    const candidates=fs.existsSync(addon)?require(addon).applicationsForFile?.(Buffer.from(file))||[]:[];
+    const applicationDirectories=['/Applications','/System/Applications','/System/Library/CoreServices/Applications',path.join(app.getPath('home'),'Applications')];
+    const ext=path.extname(file).toLowerCase();
+    const officeFile=/^\.(?:pdf|docx?|rtf|odt|xlsx?|pptx?|pages|numbers|key)$/.test(ext);
+    const apps=candidates.filter(({path:application,bundleIdentifier})=>{
+      if(officeFile&&['com.openai.codex','com.openai.chat'].includes(bundleIdentifier))return false;
+      try{
+        const real=fs.realpathSync(application);
+        return applicationDirectories.some(root=>insideDirectory(application,root)&&insideDirectory(real,fs.realpathSync(root)));
+      }catch{return false;}
+    });
     async function openWith(application){
       try{
         if(library!==owner)throw Error('The library changed.');

@@ -2,7 +2,7 @@ name: Windows x64 installer
 on:
   workflow_dispatch:
   push:
-    branches: [codex/windows-x64]
+    branches: [codex/windows-document-fidelity-check]
 permissions:
   contents: read
 jobs:
@@ -29,6 +29,16 @@ jobs:
           $exe=Get-ChildItem $dir -Recurse -File | Where-Object { $_.Name -in 'chrome.exe','helium.exe' } | Select-Object -First 1
           if (!$exe) { throw 'Helium executable missing' }
           "CANVAS_HELIUM_EXE=$($exe.FullName)" >> $env:GITHUB_ENV
+      - name: Prepare private Word test fixture
+        shell: pwsh
+        env:
+          WORD_FIXTURE_A: ${{ secrets.CANVAS_WORD_FIDELITY_20261211_A }}
+          WORD_FIXTURE_B: ${{ secrets.CANVAS_WORD_FIDELITY_20261211_B }}
+        run: |
+          if (!$env:WORD_FIXTURE_A -or !$env:WORD_FIXTURE_B) { throw 'The approved private fixture is unavailable.' }
+          $file=Join-Path $env:RUNNER_TEMP 'Student-Warning-Letter-A4.docx'
+          [IO.File]::WriteAllBytes($file, [Convert]::FromBase64String($env:WORD_FIXTURE_A+$env:WORD_FIXTURE_B))
+          "CANVAS_WORD_LAYOUT_FIXTURE=$file" >> $env:GITHUB_ENV
       - name: Install and test
         shell: pwsh
         run: ./scripts/windows/test-installed.ps1
