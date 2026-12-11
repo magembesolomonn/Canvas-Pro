@@ -112,7 +112,7 @@ async function main() {
   await evaluate("SettingsUI.open('about'); $('#settings-check-updates').click(); true");
   await until('the Settings update offer',()=>evaluate("$('#settings-check-updates').textContent.includes('1.1.24') && !$('#settings-check-updates').disabled"),90000);
   console.log('LIVE_1_1_24_UPDATE_OFFERED');
-  await evaluate("window.updateTestPhases=[]; api.onUpdateProgress(value=>window.updateTestPhases.push(value.phase)); $('#settings-check-updates').click(); true");
+  await evaluate("$('#settings-check-updates').click(); true");
   let previousStatus='';
   await until('the old app to exit after installing',async()=>{
     if(initial.exitCode!==null||initial.signalCode!==null)return true;
@@ -120,7 +120,7 @@ async function main() {
       const status=await evaluate("$('#settings-update-status').textContent");
       if(status!==previousStatus&&!status.startsWith('Downloading')) console.log('UPDATE_STATUS',status);
       previousStatus=status;
-      const failed=await evaluate("!SettingsUI.updating && !$('#settings-check-updates').disabled && !window.updateTestPhases.includes('install')");
+      const failed=await evaluate("!SettingsUI.updating && !$('#settings-check-updates').disabled && !$('#settings-update-status').textContent.startsWith('Canvas Pro is restarting')");
       if(failed)throw Error('The Settings update stopped: '+status);
     } catch(error) {if(String(error.message).startsWith('The Settings update stopped'))throw error;}
     return false;
