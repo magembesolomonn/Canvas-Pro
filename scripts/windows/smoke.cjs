@@ -71,14 +71,20 @@ async function testWebImageInspector(evaluate,command,until){
    if(expectOpen && /^Mozilla\//.test(request.headers['user-agent']||'') &&
     (!request.headers['sec-fetch-dest']||request.headers['sec-fetch-dest']==='document'))openedInBrowser=true;
    response.writeHead(200,{'Content-Type':'image/png'}).end(png);
-  }else response.writeHead(200,{'Content-Type':'text/html'}).end('<!doctype html><title>Clipboard test page</title>');
+  }else response.writeHead(200,{'Content-Type':'text/html'}).end('<!doctype html><title>Clipboard test page</title><img id="photo" src="/photo.png?size=full&amp;crop=wide">');
  });
  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
  const origin='http://127.0.0.1:'+server.address().port;
  const source=origin+'/photo.png?size=full&crop=wide';
- const browser=spawn(process.env.CANVAS_HELIUM_EXE,[
+ const browserPath=[
+  path.join(process.env.ProgramFiles,'Google/Chrome/Application/chrome.exe'),
+  path.join(process.env['ProgramFiles(x86)'],'Microsoft/Edge/Application/msedge.exe'),
+  process.env.CANVAS_HELIUM_EXE
+ ].find(candidate=>candidate&&fs.existsSync(candidate));
+ assert.ok(browserPath,'A Windows browser is required for the clipboard test');
+ const browser=spawn(browserPath,[
   '--user-data-dir='+path.join(profile,'Web clipboard browser'),'--no-first-run','--no-default-browser-check',
-  '--remote-debugging-port=19239',origin+'/'
+  '--no-proxy-server','--remote-debugging-port=19239',origin+'/'
  ],{stdio:'ignore'});
  let ws;
  try{
@@ -90,7 +96,7 @@ async function testWebImageInspector(evaluate,command,until){
    }catch{}
    if(!page)await wait(250);
   }
-  assert.ok(page,'Helium did not load the clipboard test website');
+  assert.ok(page,'The Windows browser did not load the clipboard test website');
   ws=new WebSocket(page.webSocketDebuggerUrl);
   await new Promise((resolve,reject)=>{ws.onopen=resolve;ws.onerror=reject;});
   let messageId=0;
@@ -118,9 +124,15 @@ async function testWebImageInspector(evaluate,command,until){
   await browserCommand('Page.bringToFront');
   const copied=await browserCommand('Runtime.evaluate',{
    expression:`(async()=>{
-    const url=${JSON.stringify(source)};
-    const png=await (await fetch(url)).blob();
-    const html=new Blob(['<img src="'+url.replaceAll('&','&amp;')+'">'],{type:'text/html'});
+    const image=document.querySelector('#photo');
+    if(!image)throw Error('Missing test image: '+document.title+' at '+location.href);
+    await image.decode();
+    const canvas=document.createElement('canvas');
+    canvas.width=image.naturalWidth;
+    canvas.height=image.naturalHeight;
+    canvas.getContext('2d').drawImage(image,0,0);
+    const png=await new Promise(resolve=>canvas.toBlob(resolve));
+    const html=new Blob(['<img src="'+image.src.replaceAll('&','&amp;')+'">'],{type:'text/html'});
     await navigator.clipboard.write([new ClipboardItem({'image/png':png,'text/html':html})]);
     return true;
    })()`,awaitPromise:true,userGesture:true,returnByValue:true
