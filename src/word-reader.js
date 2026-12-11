@@ -6,7 +6,7 @@ function mountWordReader(asset){
  const article=el('article','document-reader word-reader','Reading document…');
  element.append(documentActions(asset),article);
  const controller=new AbortController(),images=new Map();
- let worker,timer,frame,frameMessage;
+ let worker,timer,frame,frameMessage,pdfURL;
  function stopWorker(){clearTimeout(timer);worker?.terminate();worker=null;}
  function removeFrame(){
   if(frameMessage)removeEventListener('message',frameMessage);
@@ -72,7 +72,27 @@ function mountWordReader(asset){
    element.classList.add('word-first-page');
    article.replaceWith(el('p','word-preview-status','First-page preview'),firstPage);
   };
-  firstPage.onerror=()=>{if(!controller.signal.aborted)simplified();};
+  firstPage.onerror=async()=>{
+   if(controller.signal.aborted)return;
+   if(api.platform==='win32'){
+    article.textContent='Preparing Word page layout…';
+    try{
+     const response=await fetch('asset://document-pdf/'+asset.id,{signal:controller.signal});
+     if(response.ok){
+      const pdf=await response.blob();
+      if(controller.signal.aborted)return;
+      pdfURL=URL.createObjectURL(pdf);
+      frame=el('iframe','document-pdf');
+      frame.title=asset.name;
+      frame.src=pdfURL+'#view=Fit&pagemode=none';
+      element.classList.add('paged-document-viewer');
+      article.replaceWith(frame);
+      return;
+     }
+    }catch{}
+   }
+   if(!controller.signal.aborted)simplified();
+  };
  }
  function render(files){
   const xml=name=>{
@@ -175,6 +195,7 @@ function mountWordReader(asset){
  load().catch(()=>{if(!controller.signal.aborted)fail('Could not read the document.');});
  return {element,dispose(){
   controller.abort();stopWorker();removeFrame();
+  if(pdfURL)URL.revokeObjectURL(pdfURL);
   for(const url of images.values())URL.revokeObjectURL(url);
   element.remove();
  }};

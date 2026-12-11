@@ -191,17 +191,71 @@ async function exercise(testMode){
    console.log('WINDOWS_WORD_LAYOUT_THUMBNAIL_OK');
    if(process.env.CANVAS_WORD_LAYOUT_FIXTURE){
     await evaluate("closePreview();select(assets.find(asset=>asset.name==='Student-Warning-Letter-A4.docx').id);openPreview();true");
-    await until("!!document.querySelector('.word-first-page img')?.naturalWidth || !!document.querySelector('.word-reader .word-preview-status')",'Student Warning Letter preview');
-    const preview=await evaluate("!!document.querySelector('.word-first-page img')?.naturalWidth")
-     ? await wordPreviewPixels()
-     : await evaluate(`(()=>{
-      const text=document.querySelector('.word-reader').textContent;
-      return {mode:'simplified',heading:/STUDENT\\s*WARNING/i.test(text),subject:/OFFICIAL WARNING REGARDING STUDENT/i.test(text)};
-     })()`);
+    let ready=false;
+    for(let i=0;i<540&&!ready;i++){
+     const state=await evaluate(`document.querySelector('#preview-content .document-pdf')?.src.startsWith('blob:') ? 'pdf'
+      : document.querySelector('.word-reader .word-preview-status') ? 'simplified' : 'pending'`);
+     assert.notEqual(state,'simplified','The exact letter fell back to simplified text');
+     if(state==='pdf')ready=true;
+     else await wait(1000);
+    }
+    assert.ok(ready,'The exact letter did not open in the Windows PDF preview');
     assert.equal(await evaluate("document.querySelector('#preview-content .reader-toolbar').textContent"),'Open With…');
-    if(preview.mode==='first-page')assert.ok(preview.height>preview.width&&preview.pale>1500&&preview.orange<6000,'The letter thumbnail did not preserve its portrait page and pale background');
-    else assert.ok(preview.heading&&preview.subject,'The simplified letter preview dropped the heading or subject');
-    console.log('WINDOWS_STUDENT_WARNING_LETTER',JSON.stringify(preview));
+    let preview;
+    for(let i=0;i<30;i++){
+     const {data}=await command('Page.captureScreenshot',{format:'png'});
+     preview=await evaluate(`(async()=>{
+      const area=document.querySelector('#preview-content .document-pdf').getBoundingClientRect();
+      const screenshot=new Image();
+      screenshot.src='data:image/png;base64,${data}';
+      await screenshot.decode();
+      const canvas=document.createElement('canvas');
+      const ratio=screenshot.width/innerWidth;
+      canvas.width=Math.floor(area.width*ratio);
+      canvas.height=Math.floor(area.height*ratio);
+      const context=canvas.getContext('2d');
+      context.drawImage(screenshot,-area.x*ratio,-area.y*ratio);
+      const {width,height}=canvas;
+      const {data:pixels}=context.getImageData(0,0,width,height);
+      const pale=(r,g,b)=>r>215&&g>175&&g<246&&r-g>8&&g-b>3;
+      const orange=(r,g,b)=>r>135&&r<245&&g<125&&b<65;
+      const brown=(r,g,b)=>r>32&&r<125&&g>17&&g<90&&b<75&&r-g>11;
+      let left=width,right=0,top=height,bottom=0,background=0;
+      for(let y=0;y<height;y++){
+       for(let x=0;x<width;x++){
+        const i=(y*width+x)*4;
+        if(!pale(pixels[i],pixels[i+1],pixels[i+2]))continue;
+        left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,y);bottom=Math.max(bottom,y);background++;
+       }
+      }
+      if(background<1000)return null;
+      const pageWidth=right-left+1,pageHeight=bottom-top+1;
+      function coverage(x1,y1,x2,y2,match){
+       let total=0,marks=0;
+       for(let y=Math.round(top+y1*pageHeight);y<top+y2*pageHeight;y++){
+        for(let x=Math.round(left+x1*pageWidth);x<left+x2*pageWidth;x++){
+         const i=(y*width+x)*4;
+         if(match(pixels[i],pixels[i+1],pixels[i+2]))marks++;
+         total++;
+        }
+       }
+       return Math.round(1000*marks/total);
+      }
+      return {
+       portrait:Math.round(1000*pageWidth/pageHeight),
+       background:Math.round(1000*background/(pageWidth*pageHeight)),
+       title:coverage(0.05,0.105,0.77,0.16,(r,g,b)=>brown(r,g,b)||orange(r,g,b)),
+       cap:coverage(0.79,0.075,0.96,0.17,brown),
+       footer:coverage(0.05,0.95,0.95,0.99,orange)
+      };
+     })()`);
+     if(preview?.footer>50)break;
+     await wait(350);
+    }
+    assert.ok(preview&&preview.portrait>650&&preview.portrait<770&&preview.background>600&&
+     preview.title>15&&preview.cap>65&&preview.footer>50,
+     'The rendered letter must show the A4 page, pale background, title, cap artwork and orange footer: '+JSON.stringify(preview));
+    console.log('WINDOWS_STUDENT_WARNING_LETTER_LAYOUT_OK',JSON.stringify(preview));
     const probes=[];
     try{
      const installed=registerOpenWithFixture({title:'Installed Compatible DOCX Reader',ext:'docx'});

@@ -711,6 +711,7 @@ app.whenReady().then(async () => {
     }
   });
 
+  const wordPDFPreviews=new Map();
   protocol.handle('asset', async request => {
     try {
       const u = new URL(request.url);
@@ -759,9 +760,15 @@ app.whenReady().then(async () => {
           response.headers.set('Content-Type','application/pdf');
           return response;
         }
-        if(process.platform==='win32'&&['xls','ppt'].includes(ext)&&size<=100*1024*1024){
-          const pdf=await require('./windows-document.cjs').convert(file,app.getPath('userData'),'pdf');
-          return new Response(pdf,{headers:{'Content-Type':'application/pdf'}});
+        if(process.platform==='win32'&&['docx','xls','ppt'].includes(ext)&&size<=100*1024*1024){
+          const convert=()=>require('./windows-document.cjs').convert(file,app.getPath('userData'),'pdf');
+          if(ext!=='docx')return new Response(await convert(),{headers:{'Content-Type':'application/pdf'}});
+          let preview=wordPDFPreviews.get(file);
+          if(!preview){
+            preview=convert().finally(()=>wordPDFPreviews.delete(file));
+            wordPDFPreviews.set(file,preview);
+          }
+          return new Response(await preview,{headers:{'Content-Type':'application/pdf','Cache-Control':'no-store'}});
         }
         return new Response(null,{status:415});
       }
