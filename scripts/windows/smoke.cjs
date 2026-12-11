@@ -120,6 +120,20 @@ async function testWebImageInspector(evaluate,command,until){
     ws.send(JSON.stringify({id,method,params}));
    });
   }
+  await browserCommand('Page.enable');
+  const navigation=await browserCommand('Page.navigate',{url:origin+'/'});
+  assert.ok(!navigation.errorText,navigation.errorText);
+  let loaded;
+  for(let i=0;i<100;i++){
+   const {result}=await browserCommand('Runtime.evaluate',{
+    expression:`({url:location.href,title:document.title,loaded:document.querySelector('#photo')?.naturalWidth>0})`,
+    returnByValue:true
+   }).catch(()=>({}));
+   if(result?.value)loaded=result.value;
+   if(loaded?.url===origin+'/'&&loaded.loaded)break;
+   await wait(200);
+  }
+  assert.ok(loaded?.url===origin+'/'&&loaded.loaded,'The web image did not load: '+JSON.stringify(loaded));
   await browserCommand('Browser.grantPermissions',{origin,permissions:['clipboardReadWrite','clipboardSanitizedWrite']});
   await browserCommand('Page.bringToFront');
   const copied=await browserCommand('Runtime.evaluate',{
