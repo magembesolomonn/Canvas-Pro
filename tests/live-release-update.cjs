@@ -46,7 +46,10 @@ async function attach(port) {
   let sequence=0;
   const pending=new Map();
   socket.addEventListener('close',()=>{
-    for(const {reject} of pending.values())reject(Error('The app closed its debugger connection.'));
+    for(const {reject,timer} of pending.values()){
+      clearTimeout(timer);
+      reject(Error('The app closed its debugger connection.'));
+    }
     pending.clear();
   });
   socket.addEventListener('message',event=>{
@@ -54,15 +57,20 @@ async function attach(port) {
     const entry=pending.get(data.id);
     if(!entry)return;
     pending.delete(data.id);
+    clearTimeout(entry.timer);
     const error=data.error||data.result?.exceptionDetails;
     if(error)entry.reject(Error(JSON.stringify(error)));
     else entry.resolve(data.result.result.value);
   });
   const evaluate=expression=>new Promise((resolve,reject)=>{
     const id=++sequence;
-    pending.set(id,{resolve,reject});
+    const timer=setTimeout(()=>{
+      pending.delete(id);
+      reject(Error('The app did not answer its debugger.'));
+    },15000);
+    pending.set(id,{resolve,reject,timer});
     try{socket.send(JSON.stringify({id,method:'Runtime.evaluate',params:{expression,returnByValue:true,awaitPromise:true}}));}
-    catch(error){pending.delete(id);reject(error);}
+    catch(error){clearTimeout(timer);pending.delete(id);reject(error);}
   });
   await until('the Canvas Pro library renderer',()=>evaluate("typeof api==='object' && typeof SettingsUI==='object' && !!document.querySelector('#settings-check-updates')"));
   return {evaluate,close:()=>socket.close()};
@@ -165,7 +173,14 @@ async function main() {
   assert.equal(reopened.canvasItem.assetId,seeded.fileId);
   console.log('LIBRARY_PERSISTENCE_VERIFIED',process.platform,'original bytes, tags, notes, favourite, collection, canvas and asset placement');
 }
-main().catch(error=>{
+let verified=false;
+process.on('beforeExit',()=>{
+  if(!verified&&!process.exitCode){
+    console.error('The test exited before it verified the restarted library.');
+    process.exitCode=1;
+  }
+});
+main().then(()=>{verified=true;}).catch(error=>{
   console.error(error);
   for(const port of [19324,19325]){
     const log=path.join(root,'app-'+port+'.log');
