@@ -117,6 +117,17 @@ assert.ok(await waitFor(()=>run("!!$('#preview-content .word-preview-frame:not([
 const systemWordFrame=win.webContents.mainFrame.frames.find(frame=>frame.url==='asset://word-viewer/');
 assert.ok(await systemWordFrame.executeJavaScript("document.querySelector('.system-word-pages')?.textContent.includes('Floating title')"),'The system layout should preserve floating text boxes');
 assert.equal(await run("$('#preview-content .reader-toolbar').textContent"),'Open With…');
+assert.ok(await run(`(()=>{
+ const controls=$('#preview-content .reader-toolbar'),button=controls.querySelector('button');
+ const previous=document.body.classList.contains('light-mode');
+ try{
+  return [false,true].every(light=>{
+   document.body.classList.toggle('light-mode',light);
+   return getComputedStyle(controls).backgroundColor==='rgba(0, 0, 0, 0)'&&
+    controls.getBoundingClientRect().width===button.getBoundingClientRect().width;
+  });
+ }finally{document.body.classList.toggle('light-mode',previous);}
+})()`),'Open With should have no full-width bar in either theme');
 await run('closePreview()');
 await run("select(assets.find(asset=>asset.ext==='pdf').id);openPreview()");
 assert.ok(await waitFor(()=>win.webContents.mainFrame.framesInSubtree.some(frame=>frame.url.startsWith('chrome-extension://')&&frame.url.endsWith('/index.html'))),'Chromium PDF viewer did not load');

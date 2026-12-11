@@ -300,6 +300,19 @@ async function exercise(testMode){
   await evaluate("closePreview();select(assets.find(asset=>asset.name==='Word preview.docx').id);openPreview();true");
   await until("!!document.querySelector('.word-preview-frame:not([hidden])')",'Word page preview');
   console.log('WINDOWS_DOCX_PAGE_PREVIEW_OK');
+  assert.ok(await evaluate(`(()=>{
+   const bar=document.querySelector('#preview-content .reader-toolbar'),button=bar.querySelector('button');
+   const previous=document.body.classList.contains('light-mode');
+   try{
+    return [false,true].every(light=>{
+     document.body.classList.toggle('light-mode',light);
+     return getComputedStyle(bar).backgroundColor==='rgba(0, 0, 0, 0)'&&
+      bar.getBoundingClientRect().width===button.getBoundingClientRect().width;
+    });
+   }finally{document.body.classList.toggle('light-mode',previous);}
+  })()`),'Open With should only occupy the button width, with a transparent background');
+  console.log('WINDOWS_DOCUMENT_OPEN_WITH_WITHOUT_BAR_OK');
+
   assert.ok(await evaluate("[...document.querySelectorAll('#preview-content button')].some(button=>button.textContent==='Open With…')"));
   if(testMode)assert.ok((await evaluate('openLibraryItemMenu([selected])')).some(item=>item.id==='open-with'));
   if(testMode){
