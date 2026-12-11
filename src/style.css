@@ -2906,31 +2906,53 @@ main {
 .card .favorite-toggle.is-favorite {
   opacity: 1;
 }
-.inspector-name-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 4px;
+.inspector .inspector-name-input,
+.inspector-source {
+  min-height: 32px;
+  margin-bottom: 8px;
+  background: var(--surface-field);
+  border: 1px solid var(--line-field);
+  border-radius: var(--radius-input);
 }
-.inspector-name-row .inspector-name-input {
-  flex: 1 1 auto;
-  min-width: 0;
-  margin-bottom: 0;
-  padding: 5px 7px;
+.inspector .inspector-name-input,
+.inspector-source .inspector-source-url {
+  padding: 6px 9px;
+  font-size: var(--ui-label);
+  line-height: 18px;
+  text-overflow: ellipsis;
+}
+.inspector .inspector-name-input:focus {
+  border-color: var(--focus);
+  outline: none;
+}
+.inspector-source {
+  display: flex;
+  align-items: stretch;
+}
+.inspector-source .inspector-source-url {
+  flex: 1;
+  margin: 0;
   background: transparent;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  font-size: 13px;
-  font-weight: 500;
+  border: 0;
+  color: var(--muted);
+}
+.inspector-source button {
+  flex: 0 0 32px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-inline-start: 1px solid var(--line-field);
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+}
+.inspector-source button:hover {
+  background: var(--surface-raised);
   color: var(--text);
 }
-.inspector-name-row .inspector-name-input:hover {
-  background: #ffffff08;
-}
-.inspector-name-row .inspector-name-input:focus-visible {
-  background: #ffffff0f;
-  border-color: var(--line);
-  outline: none;
+.inspector-source :is(input, button):focus-visible {
+  outline-offset: -2px;
 }
 .link-visual {
   position: relative;
@@ -5774,13 +5796,6 @@ body .card-surface:is(.video-tile, :has(> .duration)) > .favorite-toggle {
 }
 body .card-surface:is(.video-tile, :has(> .duration)) > .favorite-toggle:not(.is-favorite) {
   color: #f2f1f0;
-}
-body.light-mode .inspector-name-row .inspector-name-input:hover {
-  background: rgba(0 0 0 / 5%);
-}
-body.light-mode .inspector-name-row .inspector-name-input:focus-visible {
-  background: #ffffff;
-  border-color: #0000001f;
 }
 body.light-mode :is(.preview .preview-bottom, #health-summary) {
   color: var(--muted);

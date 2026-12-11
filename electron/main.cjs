@@ -1099,7 +1099,7 @@ app.whenReady().then(async () => {
     ]);
     menu.popup({window:win});
   });
-  ipcMain.handle('copy-source',(event,id)=>{trusted(event);const url=library.asset(id).url;if(!/^https?:\/\//i.test(url))throw new Error('No web source is saved for this file.');return clipboard.writeText(url);});
+  ipcMain.handle('copy-source',(event,id)=>{trusted(event);return clipboard.writeText(webURL(library.asset(id).url));});
   ipcMain.handle('file-context-menu',(event,ids,currentCollection,display)=>{
     trusted(event);
     const dispatch=payload=>{if(win&&!win.isDestroyed())win.webContents.send('context-action',payload);};
@@ -1232,7 +1232,7 @@ app.whenReady().then(async () => {
       event.sender.startDrag({file:files[0],files,icon});
     }catch(error){console.error('Drag failed:',error.message);}
   });
-  ipcMain.handle('open-link', (event,id) => {trusted(event);const url=new URL(library.asset(id).url);if(['http:','https:'].includes(url.protocol))return shell.openExternal(url.href);});
+  ipcMain.handle('open-link', (event,id) => {trusted(event);return shell.openExternal(webURL(library.asset(id).url));});
   ipcMain.handle('paste', async (event, folder) => {
     trusted(event);
     const pasted=(await clipboard.readText()).trim();
@@ -1249,7 +1249,7 @@ app.whenReady().then(async () => {
     const data=await clipboardData(clipboard);
     if(data.image){
       const image=nativeImage.createFromBuffer(data.image.buffer);
-      if(!image.isEmpty())return importBuffer(image.toPNG(),'Clipboard '+new Date().toISOString().replaceAll(':','-')+'.png',folder);
+      if(!image.isEmpty())return importBuffer(image.toPNG(),'Clipboard '+new Date().toISOString().replaceAll(':','-')+'.png',folder,data.url);
       throw new Error('This clipboard image format could not be read. Try copying the image itself.');
     }
     if(data.url)return importURL(data.url,folder);

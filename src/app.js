@@ -538,7 +538,7 @@ function renderSelectionInspector(){
  const names=section('Selected files');const list=el('div','selection-names');for(const a of items.slice(0,8))list.append(el('p','',a.name));if(items.length>8)list.append(el('p','hint','and '+(items.length-8)+' more'));names.append(list);box.append(names);
  const actions=el('div','inspector-actions');actions.append(action('Copy '+items.length+' files',async()=>{await api.copyFiles(ids);notify(items.length+' files copied.');}),action('Export copies',async()=>{const count=await api.exportFiles(ids);if(count)notify(count+' copies exported.');}),action(view==='trash'?'Restore selection':'Move selection to Trash',()=>bulkAction({type:'trash',trash:view!=='trash'}),view==='trash'?'':'danger'),action('Share…',()=>api.shareFiles(ids)),...(view==='trash'?[action('Delete Permanently…',()=>deleteSelectedPermanently(ids),'danger')]:[]),action('Clear selection',()=>{selection.clear();selected=null;paintSelection();renderInspector();}));box.append(actions);
 }
-async function update(changes,{repaint=true}={}){const a=current();if(!a)return;const saved=await api.update(a.id,changes);Object.assign(a,saved);a.trash=a.trash?1:0;a.searchText=SmartCards.enrichSearch(a);if(pagedCatalog)return refreshCurrent();navStats=null;renderNav();
+async function update(changes,{repaint=true,asset:a=current()}={}){if(!a)return;const saved=await api.update(a.id,changes);Object.assign(a,saved);a.trash=a.trash?1:0;a.searchText=SmartCards.enrichSearch(a);if(pagedCatalog)return refreshCurrent();navStats=null;renderNav();
 if(repaint)render();else renderWindow();}
 function field(value, placeholder, handler, multiline=false) {const input=el(multiline?'textarea':'input'); input.value=value; input.placeholder=placeholder; input.setAttribute('aria-label',placeholder); input.onchange=()=>safe(()=>handler(input.value)); return input;}
 function entrySuggestions(input, choices) {
@@ -579,6 +579,24 @@ function knownTags() {
 function section(title) {const s=el('section');s.append(el('h3','',title));return s;}
 function action(text,handler,cls='') {const b=el('button',cls,text); b.onclick=()=>safe(handler);return b;}
 function removeAction(handler){const b=action('',handler,'chip-remove');b.append(glyph('close',{size:10}));b.setAttribute('aria-label','Remove');return b;}
+function inspectorSource(asset,url){
+  const row=el('div','inspector-source');
+  const input=el('input','inspector-source-url');
+  input.readOnly=true;
+  input.value=url.href;
+  input.title=url.href;
+  input.setAttribute('aria-label','Source URL');
+  const copy=action('',async()=>{await api.copySource(asset.id);notify('Source URL copied.');});
+  const open=action('',()=>api.openLink(asset.id));
+  for(const [button,label,icon] of [[copy,'Copy source URL','duplicates'],[open,'Open source in browser','arrow']]){
+    button.type='button';
+    button.title=label;
+    button.setAttribute('aria-label',label);
+    button.append(glyph(icon,{size:14}));
+  }
+  row.append(input,copy,open);
+  return row;
+}
 function renderInspector() {
   if(inspectorFrame){cancelAnimationFrame(inspectorFrame);inspectorFrame=0;}
   if(localStorage.getItem('hide-inspector')===null && (current()||colorFocus||view==='canvas'||selection.ids.size)){
@@ -592,11 +610,26 @@ function renderInspector() {
   if(!a){const emptyIcon=el('div','inspector-empty-icon');emptyIcon.append(glyph('docText',{size:40}));box.append(emptyIcon,el('p','hint','Select a file to edit its name, notes, tags and collections. Press Space to preview it.'));return;}
   const k=kind(a);
   const similarButton=WorkbenchUI.canFindSimilar(a)?action('Find similar',()=>safe(()=>WorkbenchUI.similar(a.id)),'find-similar'):null;
-  const nameRow=el('div','inspector-name-row');
-  const nameInput=field(a.name,'File name',name=>update({name}));
+  const url=URL.parse(a.url||'');
+  const hasSource=url&&['http:','https:'].includes(url.protocol)&&!url.username&&!url.password;
+  const nameInput=field(a.name,'File name',async value=>{
+    const name=value.trim()||a.name;
+    nameInput.value=name;
+    if(name===a.name)return;
+    try{await update({name},{asset:a});}
+    catch(error){nameInput.value=a.name;throw error;}
+  });
   nameInput.className='inspector-name-input';
-  nameRow.append(nameInput);
-  box.append(nameRow,inspectorPreview(a),el('p','hint',a.url&&URL.canParse(a.url)?new URL(a.url).hostname:(a.ext||'File').toUpperCase()));
+  nameInput.onkeydown=event=>{
+    if(event.isComposing||!['Enter','Escape'].includes(event.key))return;
+    event.preventDefault();
+    event.stopPropagation();
+    if(event.key==='Escape')nameInput.value=a.name;
+    nameInput.blur();
+  };
+  box.append(inspectorPreview(a),nameInput);
+  if(hasSource)box.append(inspectorSource(a,url));
+  box.append(el('p','hint',k==='link'&&hasSource?url.hostname:(a.ext||'File').toUpperCase()));
   if(similarButton)box.append(similarButton);
   if(a.smart?.caption)box.append(el('p','inspector-caption',a.smart.caption));
   const notes=field(a.notes||'','Notes…',notes=>update({notes}),true);
@@ -604,7 +637,7 @@ function renderInspector() {
 
   if(k==='image'){box.append(SmartCards.paletteSection(a));}
   else if(k==='video'||k==='audio'){const mediaDetails=el('p','hint','Reading media information…');box.append(mediaDetails);api.mediaInfo(a.id,true).then(info=>{if(selected!==a.id||!mediaDetails.isConnected)return;mediaDetails.textContent=[info.duration?'Duration '+timecode(info.duration):'',info.width&&info.height?info.width+' × '+info.height:'',info.codec||'',info.artist||'',info.album||''].filter(Boolean).join(' · ')||'Media information unavailable';}).catch(()=>mediaDetails.textContent='Media information unavailable');}
-  else if(k==='link'&&a.captureMetadata){const metadata=a.captureMetadata;const source=section('Website');const details=el('dl','properties');for(const [label,value]of [['Original URL',metadata.pageUrl],['Website title',metadata.pageTitle],['Domain',metadata.pageUrl?new URL(metadata.pageUrl).hostname:''],['Capture date',metadata.capturedAt?new Date(metadata.capturedAt).toLocaleString():'']])if(value)details.append(el('dt','',label),el('dd','',String(value)));source.append(details);box.append(source);}
+  else if(k==='link'&&a.captureMetadata){const metadata=a.captureMetadata;const source=section('Website');const details=el('dl','properties');for(const [label,value]of [['Original URL',metadata.pageUrl!==url?.href?metadata.pageUrl:''],['Website title',metadata.pageTitle],['Domain',URL.parse(metadata.pageUrl||'')?.hostname],['Capture date',metadata.capturedAt?new Date(metadata.capturedAt).toLocaleString():'']])if(value)details.append(el('dt','',label),el('dd','',String(value)));if(details.childElementCount){source.append(details);box.append(source);}}
   const tags=el('section');
   const tagHead=el('div','inspector-section-head');
   tagHead.append(el('h3','','Tags'));

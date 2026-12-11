@@ -1,5 +1,6 @@
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),assert=require('node:assert/strict');
 const {spawn,execFileSync}=require('node:child_process');
+const {createServer}=require('node:http');
 const {zipSync,unzipSync,strToU8,strFromU8}=require('fflate');
 const install=process.argv[2],profile=fs.mkdtempSync(path.join(os.tmpdir(),'canvas-smoke-'));
 const pkg=require('../../package.json');
@@ -26,7 +27,7 @@ function pdfFixture(){
  return source+'trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n'+xref+'\n%%EOF\n';
 }
 
-let nextProbe=0;
+let nextProbe=0,webImageFixture;
 function registerOpenWithFixture({title='Canvas Open With Test App',ext='txt',cache=false,missing=false}={}){
  const source=path.join(profile,'OpenWithProbe.cs');
  const installed=fs.mkdtempSync(path.join(cache?profile:process.env.LOCALAPPDATA,'CanvasProOpenWithTest-'));
@@ -61,6 +62,115 @@ public static class OpenWithProbe {
  }};
 }
 
+async function testWebImageInspector(evaluate,command,until){
+ const png=fs.readFileSync(path.resolve(__dirname,'../../tests/fixtures/Landscape.png'));
+ let expectOpen=false,openedInBrowser=false;
+ const server=createServer((request,response)=>{
+  response.setHeader('Cache-Control','no-store');
+  if(request.url==='/photo.png?size=full&crop=wide'){
+   if(expectOpen && /^Mozilla\//.test(request.headers['user-agent']||'') &&
+    (!request.headers['sec-fetch-dest']||request.headers['sec-fetch-dest']==='document'))openedInBrowser=true;
+   response.writeHead(200,{'Content-Type':'image/png'}).end(png);
+  }else response.writeHead(200,{'Content-Type':'text/html'}).end('<!doctype html><title>Clipboard test page</title>');
+ });
+ await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
+ const origin='http://127.0.0.1:'+server.address().port;
+ const source=origin+'/photo.png?size=full&crop=wide';
+ const browser=spawn(process.env.CANVAS_HELIUM_EXE,[
+  '--user-data-dir='+path.join(profile,'Web clipboard browser'),'--no-first-run','--no-default-browser-check',
+  '--remote-debugging-port=19239',origin+'/'
+ ],{stdio:'ignore'});
+ let ws;
+ try{
+  let page;
+  for(let i=0;i<100&&!page;i++){
+   try{
+    const list=await(await fetch('http://127.0.0.1:19239/json/list')).json();
+    page=list.find(target=>target.url===origin+'/');
+   }catch{}
+   if(!page)await wait(250);
+  }
+  assert.ok(page,'Helium did not load the clipboard test website');
+  ws=new WebSocket(page.webSocketDebuggerUrl);
+  await new Promise((resolve,reject)=>{ws.onopen=resolve;ws.onerror=reject;});
+  let messageId=0;
+  function browserCommand(method,params={}){
+   return new Promise((resolve,reject)=>{
+    const id=++messageId;
+    const done=(error,result)=>{
+     clearTimeout(timeout);
+     ws.removeEventListener('message',message);
+     if(error)reject(error);
+     else resolve(result);
+    };
+    const message=event=>{
+     const reply=JSON.parse(event.data);
+     if(reply.id!==id)return;
+     const error=reply.error||reply.result?.exceptionDetails;
+     done(error?Error(JSON.stringify(error)):null,reply.result);
+    };
+    const timeout=setTimeout(()=>done(Error('Browser command timed out: '+method)),15000);
+    ws.addEventListener('message',message);
+    ws.send(JSON.stringify({id,method,params}));
+   });
+  }
+  await browserCommand('Browser.grantPermissions',{origin,permissions:['clipboardReadWrite','clipboardSanitizedWrite']});
+  await browserCommand('Page.bringToFront');
+  const copied=await browserCommand('Runtime.evaluate',{
+   expression:`(async()=>{
+    const url=${JSON.stringify(source)};
+    const png=await (await fetch(url)).blob();
+    const html=new Blob(['<img src="'+url.replaceAll('&','&amp;')+'">'],{type:'text/html'});
+    await navigator.clipboard.write([new ClipboardItem({'image/png':png,'text/html':html})]);
+    return true;
+   })()`,awaitPromise:true,userGesture:true,returnByValue:true
+  });
+  assert.equal(copied.result.value,true);
+  const result=await evaluate('api.paste(null)');
+  assert.equal(result.imported,1,'The Windows clipboard image did not import: '+JSON.stringify(result.errors));
+  const [id]=result.ids;
+  const [asset]=await evaluate('api.captureAssets('+JSON.stringify([id])+')');
+  assert.equal(asset.ext,'png','The web image should import as an image file');
+  assert.equal(asset.url,source,'The pasted web image lost its full source URL');
+  console.log('WINDOWS_PASTED_WEB_IMAGE_SOURCE_OK');
+  await evaluate(`refresh().then(()=>{select(${JSON.stringify(id)});renderInspector()})`);
+  assert.deepEqual(await evaluate(`(()=>{
+   const input=document.querySelector('.inspector-name-input');
+   const image=document.querySelector('.inspector-media');
+   return [Boolean(image.compareDocumentPosition(input)&Node.DOCUMENT_POSITION_FOLLOWING),
+    parseFloat(getComputedStyle(input).fontSize)<16,document.querySelector('.inspector-source-url').value];
+  })()`),[true,true,source]);
+  await command('Page.bringToFront',{});
+  const name='Renamed Windows web image';
+  await evaluate("document.querySelector('.inspector-name-input').select();true");
+  await command('Input.insertText',{text:name});
+  await command('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
+  await command('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
+  await until(`api.captureAssets(${JSON.stringify([id])}).then(([asset])=>asset.name===${JSON.stringify(name)})`,'saved item name');
+  await until(`document.querySelector('.inspector-name-input')?.value===${JSON.stringify(name)}`,'updated name field');
+  console.log('WINDOWS_INSPECTOR_RENAME_OK');
+  await evaluate(`document.querySelector('.inspector-source [aria-label="Copy source URL"]').click();true`);
+  let copiedURL='';
+  for(let i=0;i<25&&copiedURL!==source;i++){
+   copiedURL=execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-Command','Get-Clipboard -Raw'],{encoding:'utf8'}).trim();
+   if(copiedURL!==source)await wait(160);
+  }
+  assert.equal(copiedURL,source,'Copy Source did not write the complete URL to the system clipboard');
+  console.log('WINDOWS_INSPECTOR_COPY_SOURCE_OK');
+  expectOpen=true;
+  await evaluate(`document.querySelector('.inspector-source [aria-label="Open source in browser"]').click();true`);
+  for(let i=0;i<240&&!openedInBrowser;i++)await wait(250);
+  assert.ok(openedInBrowser,'The system browser did not request the saved source URL');
+  console.log('WINDOWS_INSPECTOR_OPEN_SOURCE_IN_BROWSER_OK');
+  return {id,name,source};
+ }finally{
+  ws?.close();
+  browser.kill();
+  server.closeAllConnections();
+  await new Promise(resolve=>server.close(resolve));
+ }
+}
+
 async function exercise(testMode){
  const child=spawn(exe,['--remote-debugging-port=19237'],{env:{...process.env,AGAGWU_DATA_DIR:profile,ASSET_TEST_MODE:testMode?'1':''},stdio:'inherit'});
  let ws;
@@ -90,6 +200,13 @@ async function exercise(testMode){
   }
   await until("document.readyState==='complete' && typeof refresh==='function' && !!window.library",'library UI');
   if(!testMode && process.env.CANVAS_HELIUM_EXE)await require('./test-helium.cjs').verifyHelium(install);
+  if(!testMode&&webImageFixture){
+   const {id,name,source}=webImageFixture;
+   const [stored]=await evaluate('api.captureAssets('+JSON.stringify([id])+')');
+   assert.equal(stored.name,name,'The renamed item did not survive a restart');
+   assert.equal(stored.url,source,'The web source URL did not survive a restart');
+   console.log('WINDOWS_INSPECTOR_NAME_AND_SOURCE_PERSISTED_OK');
+  }
   if(testMode){
    const videoURL='https://youtu.be/canvas-test';
    execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',"Set-Clipboard -Value '"+videoURL+"'"]);
@@ -345,6 +462,7 @@ async function exercise(testMode){
     console.log('WINDOWS_OPEN_WITH_REGISTERED_APP_OK');
    }finally{probe.dispose();}
   }
+  if(testMode&&process.env.CANVAS_HELIUM_EXE)webImageFixture=await testWebImageInspector(evaluate,command,until);
   await evaluate("closePreview();true");
   assert.ok(await evaluate("(async()=>{const doc=await api.canvasCreate('Windows verification');await CanvasWorkspace.open(doc.id);CanvasWorkspace.add('text',{x:20,y:20});await CanvasWorkspace.flushAll();return !!CanvasWorkspace.doc;})()"));
   console.log('WINDOWS_INSTALLED_LIBRARY_PREVIEW_CANVAS_OK',testMode?'test profile':'normal restart');

@@ -391,7 +391,6 @@ body.light-mode .settings-dialog {
 .settings-dialog :is(.settings-copy small, .settings-note) {
   font-size: var(--ui-caption);
 }
-.inspector .inspector-name-input,
 .settings-dialog .settings-header h2 {
   font-size: 21px;
   font-weight: 600;
