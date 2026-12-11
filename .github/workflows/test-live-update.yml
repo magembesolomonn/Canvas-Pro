@@ -1,0 +1,63 @@
+name: Verify the published 1.1.23 to 1.1.24 update
+on:
+  push:
+    branches: [codex/verify-in-app-update-1.1.24]
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install the published 1.1.23 Mac disk image
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          root="$RUNNER_TEMP/canvas-live-update"
+          mkdir -p "$root/mount" "$HOME/Applications"
+          gh release download v1.1.23 --repo "$GITHUB_REPOSITORY" --pattern 'Canvas-Pro-1.1.23-apple-silicon.dmg' --pattern SHA256SUMS.txt --dir "$root"
+          cd "$root"
+          grep 'Canvas-Pro-1.1.23-apple-silicon.dmg$' SHA256SUMS.txt | shasum -a 256 -c -
+          hdiutil attach -nobrowse -noautoopen -readonly -mountpoint "$root/mount" Canvas-Pro-1.1.23-apple-silicon.dmg
+          trap 'hdiutil detach "$root/mount"' EXIT
+          ditto "$root/mount/Canvas Pro.app" "$HOME/Applications/Canvas Pro Update Test.app"
+      - name: Update inside Canvas Pro and verify the same library
+        run: node tests/live-release-update.cjs "$HOME/Applications/Canvas Pro Update Test.app/Contents/MacOS/Electron" "$RUNNER_TEMP/canvas-live-update"
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install the published 1.1.23 Windows installer
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'canvas-live-update'
+          New-Item -ItemType Directory -Path $root | Out-Null
+          gh release download v1.1.23 --repo $env:GITHUB_REPOSITORY --pattern Canvas-Pro-1.1.23-windows-x64.exe --pattern SHA256SUMS.txt --dir $root
+          if ($LASTEXITCODE) { throw 'Could not download the released installer.' }
+          $installer = Join-Path $root Canvas-Pro-1.1.23-windows-x64.exe
+          $line = Get-Content (Join-Path $root SHA256SUMS.txt) | Where-Object { $_ -match 'Canvas-Pro-1.1.23-windows-x64.exe$' }
+          if ((Get-FileHash $installer).Hash -ne ($line -split '\s+')[0]) { throw 'Baseline installer checksum failed.' }
+          $install = Join-Path $root 'Installed Canvas Pro'
+          $setup = Start-Process $installer -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART `"/DIR=$install`"" -Wait -PassThru
+          if ($setup.ExitCode) { throw "Install failed: $($setup.ExitCode)" }
+      - name: Update inside Canvas Pro and verify the same library
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'canvas-live-update'
+          node tests/live-release-update.cjs (Join-Path $root 'Installed Canvas Pro/Canvas Pro.exe') $root
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
