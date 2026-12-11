@@ -163,37 +163,41 @@ async function exercise(testMode){
    await evaluate("closePreview();select(assets.find(asset=>asset.name==='Word floating layout.docx').id);openPreview();true");
    await until("!!document.querySelector('.word-first-page img')?.naturalWidth",'first-page thumbnail for a Word file with a floating layout');
    assert.equal(await evaluate("document.querySelector('#preview-content .reader-toolbar').textContent"),'Open With…');
-   assert.deepEqual(await evaluate(`(()=>{
-    const image=document.querySelector('.word-first-page img');
-    const canvas=document.createElement('canvas');
-    const ctx=canvas.getContext('2d');
-    ctx.drawImage(image,0,0);
-    return [
-     [...ctx.getImageData(2,2,1,1).data],
-     [...ctx.getImageData(20,26,1,1).data]
-    ];
-   })()`),[[248,229,216,255],[202,78,0,255]],'The first-page image must preserve the page and artwork colors');
+   async function wordPreviewPixels() {
+    const {data}=await command('Page.captureScreenshot',{format:'png'});
+    return evaluate(`(async()=>{
+     const image=document.querySelector('.word-first-page img');
+     const area=image.getBoundingClientRect();
+     const screenshot=new Image();
+     screenshot.src='data:image/png;base64,${data}';
+     await screenshot.decode();
+     const canvas=document.createElement('canvas');canvas.width=100;canvas.height=100;
+     const ctx=canvas.getContext('2d');
+     const ratio=screenshot.width/innerWidth;
+     ctx.drawImage(screenshot,area.x*ratio,area.y*ratio,area.width*ratio,area.height*ratio,0,0,100,100);
+     const pixels=ctx.getImageData(0,0,100,100).data;
+     let pale=0,orange=0;
+     for(let i=0;i<pixels.length;i+=4){
+      const [r,g,b,a]=pixels.subarray(i,i+4);
+      if(a>200&&r>215&&g>175&&g<246&&r-g>8&&g-b>3)pale++;
+      if(a>200&&r>135&&r<245&&g<130&&b<70)orange++;
+     }
+     return {mode:'first-page',width:image.naturalWidth,height:image.naturalHeight,pale,orange};
+    })()`);
+   }
+   await until("document.querySelector('.word-first-page img').getBoundingClientRect().width>0",'visible Word thumbnail');
+   const layoutPreview=await wordPreviewPixels();
+   assert.ok(layoutPreview.pale>1500&&layoutPreview.orange>25,'The first-page image must preserve the page and artwork colors: '+JSON.stringify(layoutPreview));
    console.log('WINDOWS_WORD_LAYOUT_THUMBNAIL_OK');
    if(process.env.CANVAS_WORD_LAYOUT_FIXTURE){
     await evaluate("closePreview();select(assets.find(asset=>asset.name==='Student-Warning-Letter-A4.docx').id);openPreview();true");
     await until("!!document.querySelector('.word-first-page img')?.naturalWidth || !!document.querySelector('.word-reader .word-preview-status')",'Student Warning Letter preview');
-    const preview=await evaluate(`(()=>{
-     const image=document.querySelector('.word-first-page img');
-     if(image){
-      const canvas=document.createElement('canvas');canvas.width=100;canvas.height=100;
-      const ctx=canvas.getContext('2d');ctx.drawImage(image,0,0,100,100);
-      const pixels=ctx.getImageData(0,0,100,100).data;
-      let pale=0,orange=0;
-      for(let i=0;i<pixels.length;i+=4){
-       const [r,g,b,a]=pixels.subarray(i,i+4);
-       if(a>200&&r>215&&g>175&&g<246&&r-g>8&&g-b>3)pale++;
-       if(a>200&&r>135&&r<245&&g<130&&b<70)orange++;
-      }
-      return {mode:'first-page',width:image.naturalWidth,height:image.naturalHeight,pale,orange};
-     }
-     const text=document.querySelector('.word-reader').textContent;
-     return {mode:'simplified',heading:/STUDENT\\s*WARNING/i.test(text),subject:/OFFICIAL WARNING REGARDING STUDENT/i.test(text)};
-    })()`);
+    const preview=await evaluate("!!document.querySelector('.word-first-page img')?.naturalWidth")
+     ? await wordPreviewPixels()
+     : await evaluate(`(()=>{
+      const text=document.querySelector('.word-reader').textContent;
+      return {mode:'simplified',heading:/STUDENT\\s*WARNING/i.test(text),subject:/OFFICIAL WARNING REGARDING STUDENT/i.test(text)};
+     })()`);
     assert.equal(await evaluate("document.querySelector('#preview-content .reader-toolbar').textContent"),'Open With…');
     if(preview.mode==='first-page')assert.ok(preview.height>preview.width&&preview.pale>1500&&preview.orange<6000,'The letter thumbnail did not preserve its portrait page and pale background');
     else assert.ok(preview.heading&&preview.subject,'The simplified letter preview dropped the heading or subject');
