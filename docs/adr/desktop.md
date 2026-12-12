@@ -86,6 +86,7 @@ Status: accepted. These decisions were recovered from the working tree during th
 ## electron/updater.cjs
 
 - Canvas Pro updates: find the newest public release on GitHub, download the signed DMG and its checksum, verify both, then hand the app bundle swap to a detached helper that runs after this process exits. Nothing here touches the library; only the .app bundle is replaced.
+- The selected release stays pinned while it downloads and installs. After signature and checksum verification, the installer can use the downloaded files offline. It checks the local artifact again before handing it off.
 
 ## electron/web-preview.cjs
 

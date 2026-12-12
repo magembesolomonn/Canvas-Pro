@@ -38,11 +38,11 @@ const before=await js("document.body.classList.contains('hide-sidebar')");shortc
  })()`);
  assert.deepEqual(searchRecovery,{empty:true,restored:true});
  const updateNotice=await js(`(async()=>{
-  let downloads=0,installs=0,passive=false;
+  let downloads=0,installs=0,passive=false,downloadedVersion,installedVersion;
   SettingsUI.updateApi={
    updateCheck:async background=>{passive ||= !!background;return {available:true,version:'1.2.0',currentVersion:'1.1.15',installable:true};},
-   updateDownload:async()=>{downloads++;},
-   updateInstall:async()=>{installs++;},
+   updateDownload:async version=>{downloads++;downloadedVersion=version;},
+   updateInstall:async version=>{installs++;installedVersion=version;},
   };
   window.dispatchEvent(new Event('online'));
   await SettingsUI.updateCheckInFlight;
@@ -54,6 +54,8 @@ const before=await js("document.body.classList.contains('hide-sidebar')");shortc
   result.installsAfterCheck=installs;
   await $('#settings-check-updates').onclick();
   result.installsAfterAction=installs;
+  result.downloadedVersion=downloadedVersion;
+  result.installedVersion=installedVersion;
   SettingsUI.showUpdateAvailability({available:false});
   result.hiddenAfterCheck=notice.hidden;
   delete SettingsUI.updateApi;
@@ -61,7 +63,8 @@ const before=await js("document.body.classList.contains('hide-sidebar')");shortc
   return result;
  })()`);
  assert.deepEqual(updateNotice,{visible:true,title:'Canvas Pro 1.2.0 is available',pane:'about',
-  action:'Update to 1.2.0',downloads:0,installs:0,passive:true,installsAfterCheck:0,installsAfterAction:1,hiddenAfterCheck:true});
+  action:'Update to 1.2.0',downloads:0,installs:0,passive:true,installsAfterCheck:0,installsAfterAction:1,
+  downloadedVersion:'1.2.0',installedVersion:'1.2.0',hiddenAfterCheck:true});
  const accessibility=await js(`(()=>{
   SettingsUI.open('appearance');
   const focused=document.activeElement.dataset.settingsPane;

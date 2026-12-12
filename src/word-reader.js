@@ -6,7 +6,7 @@ function mountWordReader(asset){
  const article=el('article','document-reader word-reader','Reading document…');
  element.append(documentActions(asset),article);
  const controller=new AbortController(),images=new Map();
- let worker,timer,frame,frameMessage,pdfURL;
+ let worker,timer,frame,frameMessage,previewURL;
  function stopWorker(){clearTimeout(timer);worker?.terminate();worker=null;}
  function removeFrame(){
   if(frameMessage)removeEventListener('message',frameMessage);
@@ -52,47 +52,34 @@ function mountWordReader(asset){
    renderPages({files},()=>fail('Could not lay out the Word document.'));
    return;
   }
-  if(api.platform==='darwin'){
-   const response=await fetch('asset://word-system-preview/'+asset.id,{signal:controller.signal}).catch(()=>null);
-   if(controller.signal.aborted)return;
-   if(response?.ok){
-    const system=await response.json().catch(()=>null);
-    if(controller.signal.aborted)return;
-    if(system?.html){
-     renderPages({system},simplified);
-     return;
-    }
-   }
+  article.textContent='Preparing Word page layout…';
+  const preview=await requestDocumentPreview(asset.id,controller.signal).catch(()=>null);
+  if(controller.signal.aborted)return;
+  if(!preview){simplified();return;}
+  if(preview.kind==='system'){
+   renderPages({system:preview.document},simplified);
+   return;
   }
-  const firstPage=el('img','project-preview');
-  firstPage.alt='First page of '+asset.name;
-  firstPage.src='asset://preview/'+asset.id;
-  firstPage.onload=()=>{
-   if(controller.signal.aborted)return;
-   element.classList.add('word-first-page');
-   article.replaceWith(el('p','word-preview-status','First-page preview'),firstPage);
-  };
-  firstPage.onerror=async()=>{
-   if(controller.signal.aborted)return;
-   if(api.platform==='win32'){
-    article.textContent='Preparing Word page layout…';
-    try{
-     const response=await fetch('asset://document-pdf/'+asset.id,{signal:controller.signal});
-     if(response.ok){
-      const pdf=await response.blob();
-      if(controller.signal.aborted)return;
-      pdfURL=URL.createObjectURL(pdf);
-      frame=el('iframe','document-pdf');
-      frame.title=asset.name;
-      frame.src=pdfURL+'#view=Fit&pagemode=none';
-      element.classList.add('paged-document-viewer');
-      article.replaceWith(frame);
-      return;
-     }
-    }catch{}
-   }
-   if(!controller.signal.aborted)simplified();
-  };
+  if(preview.kind==='image'){
+   const firstPage=el('img','project-preview');
+   firstPage.alt='First page of '+asset.name;
+   firstPage.onload=()=>{
+    if(controller.signal.aborted)return;
+    element.classList.add('word-first-page');
+    article.replaceWith(el('p','word-preview-status','First-page preview'),firstPage);
+   };
+   firstPage.onerror=()=>{if(!controller.signal.aborted)simplified();};
+   previewURL=URL.createObjectURL(new Blob([preview.bytes],{type:'image/png'}));
+   firstPage.src=previewURL;
+   return;
+  }
+  previewURL=URL.createObjectURL(new Blob([preview.bytes],{type:'application/pdf'}));
+  frame=el('iframe','document-pdf');
+  frame.title=asset.name;
+  frame.src=previewURL+'#view=Fit&pagemode=none';
+  element.classList.add('paged-document-viewer');
+  article.replaceWith(frame);
+
  }
  function render(files){
   const xml=name=>{
@@ -175,7 +162,11 @@ function mountWordReader(asset){
    const response=await fetch('asset://file/'+asset.id,{signal:controller.signal});
    if(!response.ok)throw Error('Could not read the document.');
    bytes=await response.arrayBuffer();
-  }else bytes=new Uint8Array(await api.readDocument(asset.id)).buffer;
+  }else{
+   const preview=await requestDocumentPreview(asset.id,controller.signal);
+   if(preview?.kind!=='docx')throw Error('Could not convert the document.');
+   bytes=new Uint8Array(preview.bytes).buffer;
+  }
   if(controller.signal.aborted)return;
   worker=new Worker('epub-worker.js');
   timer=setTimeout(()=>fail('Document decoding timed out.'),20000);
@@ -195,7 +186,7 @@ function mountWordReader(asset){
  load().catch(()=>{if(!controller.signal.aborted)fail('Could not read the document.');});
  return {element,dispose(){
   controller.abort();stopWorker();removeFrame();
-  if(pdfURL)URL.revokeObjectURL(pdfURL);
+  if(previewURL)URL.revokeObjectURL(previewURL);
   for(const url of images.values())URL.revokeObjectURL(url);
   element.remove();
  }};

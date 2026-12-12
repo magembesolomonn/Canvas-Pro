@@ -902,6 +902,14 @@ function mountRasterPreview(a,unsupported){
  return {element,zoomBy:factor=>setZoom(zoom*factor,null,true),resetZoom:()=>setZoom(1,null,true),
   dispose(){disposed=true;zoomMotion?.cancel();clearTimeout(timer);observer.disconnect();image.removeAttribute('src');element.remove();}};
 }
+async function requestDocumentPreview(id,signal){
+ signal.throwIfAborted();
+ const token=crypto.randomUUID();
+ const cancel=()=>api.cancelDocumentPreview(token);
+ signal.addEventListener('abort',cancel,{once:true});
+ try{return await api.documentPreview(id,token);}
+ finally{signal.removeEventListener('abort',cancel);}
+}
 function documentActions(asset){
  const bar=el('div','reader-toolbar');
  if(['darwin','win32'].includes(api.platform))bar.append(action('Open With…',()=>chooseFileApplication(asset.id)));
@@ -936,12 +944,22 @@ if(['doc','docx','rtf','odt'].includes(a.ext)){
  previewPlayer={dispose(){controller.abort();if(url)URL.revokeObjectURL(url);}};
  viewer.append(status);
  content.append(viewer);
- fetch('asset://document-pdf/'+a.id,{signal:controller.signal}).then(async response=>{
-  if(!response.ok)throw Error('Preview unavailable');
-  if(a.ext==='ai'){await response.body?.cancel();frame.src='asset://document-pdf/'+a.id;}
-  else{const blob=await response.blob();if(controller.signal.aborted)return;url=URL.createObjectURL(blob);frame.src=url;}
+ (async()=>{
+  if(a.ext==='ai'){
+   const source='asset://document-pdf/'+a.id;
+   const response=await fetch(source,{signal:controller.signal});
+   if(!response.ok)throw Error('Preview unavailable');
+   await response.body?.cancel();
+   frame.src=source;
+  }else{
+   const preview=await requestDocumentPreview(a.id,controller.signal);
+   if(controller.signal.aborted)return;
+   if(preview?.kind!=='pdf')throw Error('Preview unavailable');
+   url=URL.createObjectURL(new Blob([preview.bytes],{type:'application/pdf'}));
+   frame.src=url;
+  }
   if(!controller.signal.aborted)status.replaceWith(frame);
- }).catch(()=>{if(!controller.signal.aborted)status.textContent='Preview unavailable. Open the original to view this file.';});
+ })().catch(()=>{if(!controller.signal.aborted)status.textContent='Preview unavailable. Open the original to view this file.';});
 }else if(['aep','aepx','aet','aetx','xls','ppt','pages','numbers','key'].includes(a.ext)){
  const viewer=el('div','document-viewer');
  viewer.append(documentActions(a));

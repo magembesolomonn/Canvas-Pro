@@ -4,10 +4,13 @@ const os = require('node:os');
 const crypto = require('node:crypto');
 const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
+const { Readable, Transform } = require('node:stream');
+const { pipeline } = require('node:stream/promises');
 const { EXPECTED_TEAM_ID, verifyUpdateSignature } = require('./update-signing.cjs');
 
 const execFileAsync = promisify(execFile);
 const RELEASE_API = 'https://api.github.com/repos/magembesolomonn/Canvas-Pro/releases/latest';
+const RELEASES_API = RELEASE_API.replace(/\/latest$/, '');
 const DOWNLOAD_HEADERS = {
   'User-Agent': 'Canvas-Pro',
   Accept: 'application/octet-stream'
@@ -53,14 +56,22 @@ function parseChecksums(text) {
   return sums;
 }
 
-function releaseAssets(release) {
+function releaseAssets(release, platform, version) {
   const assets = Array.isArray(release?.assets) ? release.assets : [];
-  const dmg = assets.find(asset => /\.dmg$/i.test(asset.name || '') && /apple[-\s]?silicon|arm64/i.test(asset.name || ''))
-    || assets.find(asset => /\.dmg$/i.test(asset.name || ''));
+  const dmg = platform === 'win32'
+    ? assets.find(asset => asset.name === 'Canvas-Pro-' + version + '-windows-x64.exe')
+    : assets.find(asset => /\.dmg$/i.test(asset.name || '') && /apple[-\s]?silicon|arm64/i.test(asset.name || ''))
+      || assets.find(asset => /\.dmg$/i.test(asset.name || ''));
   const sums = assets.find(asset => /^SHA256SUMS\.txt$/i.test(asset.name || ''))
     || assets.find(asset => /sha256/i.test(asset.name || '') && /\.txt$/i.test(asset.name || ''));
   const sig = assets.find(asset => /^update\.sig$/i.test(asset.name || ''));
   return { dmg, sums, sig };
+}
+
+function releaseCandidate(release, platform) {
+  const version = String(release?.tag_name || release?.name || '').trim().replace(/^v/i, '');
+  if (release?.draft || release?.prerelease || !/^\d+(?:\.\d+)*$/.test(version)) return null;
+  return { release, version, assets: releaseAssets(release, platform, version) };
 }
 
 function xmlText(value) {
@@ -118,14 +129,9 @@ function defaultSpawnDetached(command, args) {
   return child;
 }
 
-async function fileSha256(file) {
+async function fileSha256(file, signal) {
   const hash = crypto.createHash('sha256');
-  await new Promise((resolve, reject) => {
-    const stream = fs.createReadStream(file);
-    stream.on('data', chunk => hash.update(chunk));
-    stream.once('error', reject);
-    stream.once('end', resolve);
-  });
+  for await (const chunk of fs.createReadStream(file, { signal })) hash.update(chunk);
   return hash.digest('hex');
 }
 
@@ -184,9 +190,8 @@ class Updater {
     this.now = now;
     this.release = null;
     this.downloaded = null;
-    this.workDirectory = null;
     this.controller = null;
-    this.lastProgressAt = 0;
+    this.installing = false;
   }
 
   progress(value) {
@@ -216,48 +221,60 @@ class Updater {
     return null;
   }
 
-  async check() {
-    this.progress({ phase: 'check', message: 'Checking GitHub for the latest release…' });
+  async fetchReleaseJSON(url) {
     let response;
     try {
-      response = await this.fetchImpl(RELEASE_API, {
+      response = await this.fetchImpl(url, {
         headers: JSON_HEADERS,
         signal: AbortSignal.timeout(20000)
       });
     } catch (error) {
       throw new UpdateError('GitHub could not be reached. Check your internet connection and try again.', 'network');
     }
-    if (response.status === 404) {
-      return {
-        available: false,
-        currentVersion: this.currentVersion,
-        version: null,
-        installable: false,
-        reason: 'No public release is available yet.'
-      };
-    }
+    if (response.status === 404) return null;
     if (!response.ok) {
       if (response.status === 403 || response.status === 429) {
         throw new UpdateError('GitHub is limiting update checks right now. Try again in a little while.', 'rate-limit');
       }
       throw new UpdateError('GitHub could not be reached (HTTP ' + response.status + '). Try again later.', 'network');
     }
-    let release;
-    try { release = await response.json(); } catch {
+    try { return await response.json(); } catch {
       throw new UpdateError('GitHub returned an unreadable update response.', 'bad-response');
     }
-    const version = String(release?.tag_name || release?.name || '').trim().replace(/^v/i, '');
-    if (!/^\d+(?:\.\d+)*$/.test(version)) throw new UpdateError('The latest GitHub release has no usable version number.', 'bad-release');
-    const assets = releaseAssets(release);
-    if (this.platform === 'win32') {
-      assets.dmg = release.assets?.find(asset => asset.name === 'Canvas-Pro-' + version + '-windows-x64.exe');
+  }
+
+  async check() {
+    this.progress({ phase: 'check', message: 'Checking GitHub for the latest release…' });
+    this.release = null;
+    const eligible = candidate => candidate?.assets.dmg && candidate.assets.sums &&
+      (!this.requireSignedManifest || candidate.assets.sig);
+    const latest = releaseCandidate(await this.fetchReleaseJSON(RELEASE_API), this.platform);
+    let selected = latest;
+    if (!eligible(latest)) {
+      selected = null;
+      const pageSize = 100;
+      for (let page = 1;; page++) {
+        const releases = await this.fetchReleaseJSON(RELEASES_API + '?per_page=' + pageSize + '&page=' + page);
+        if (releases === null) break;
+        if (!Array.isArray(releases)) throw new UpdateError('GitHub returned an unreadable release list.', 'bad-response');
+        for (const item of releases) {
+          const candidate = releaseCandidate(item, this.platform);
+          if (eligible(candidate) && (!selected || compareVersions(candidate.version, selected.version) > 0)) selected = candidate;
+        }
+        if (releases.length < pageSize) break;
+      }
     }
+    if (!selected && latest?.assets.dmg && compareVersions(latest.version, this.currentVersion) > 0) {
+      return { available: true, currentVersion: this.currentVersion, version: latest.version, installable: false,
+        reason: !latest.assets.sums ? 'The latest release does not include a SHA-256 checksum, so it cannot be installed automatically.'
+          : 'The latest release does not include a signed checksum manifest, so it cannot be installed automatically.' };
+    }
+    if (!selected) return { available: false, currentVersion: this.currentVersion, version: null, installable: false,
+      reason: latest ? 'No installable release is available for this platform.' : 'No public release is available yet.' };
+    const { release, version, assets } = selected;
     const available = compareVersions(version, this.currentVersion) > 0;
     const blocker = available ? this.installBlocker() : null;
-    let reason = blocker;
-    if (available && !reason && !assets.dmg) reason = this.platform === 'win32' ? 'The release has no Windows x64 installer.' : 'The latest release does not include an Apple Silicon disk image.';
-    if (available && !reason && !assets.sums) reason = 'The latest release does not include a SHA-256 checksum, so it cannot be installed automatically.';
-    if (available && !reason && !assets.sig && this.requireSignedManifest) reason = 'The latest release does not include a signed checksum manifest, so it cannot be installed automatically.';
+    const reason = blocker;
     this.release = available && !reason ? {
       version,
       notes: String(release.body || '').slice(0, 8000),
@@ -282,50 +299,35 @@ class Updater {
 
   cancel() {
     this.controller?.abort();
-    this.controller = null;
   }
 
-  async fetchFile(url, destination, { name, totalHint = 0, quiet = false } = {}) {
+  async fetchFile(url, destination, { name, signal, totalHint = 0, quiet = false }) {
     let response;
     try {
-      response = await this.fetchImpl(url, { headers: DOWNLOAD_HEADERS, signal: this.controller.signal });
+      response = await this.fetchImpl(url, { headers: DOWNLOAD_HEADERS, signal });
     } catch (error) {
-      if (error?.name === 'AbortError') throw new UpdateError('The update was cancelled.', 'cancelled');
+      if (signal.aborted || error?.name === 'AbortError') throw new UpdateError('The update was cancelled.', 'cancelled');
       throw new UpdateError('The update download could not start. Check your internet connection and try again.', 'network');
     }
     if (!response.ok || !response.body) throw new UpdateError('GitHub could not deliver the update (HTTP ' + response.status + ').', 'download');
     const total = Number(response.headers.get('content-length')) || totalHint || 0;
-    const output = fs.createWriteStream(destination);
-    const reader = response.body.getReader();
-    let received = 0;
-    this.lastProgressAt = 0;
-    try {
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        received += value.byteLength;
-        if (!output.write(Buffer.from(value))) {
-          await new Promise((resolve, reject) => {
-            output.once('drain', resolve);
-            output.once('error', reject);
-          });
-        }
+    let received = 0, lastProgressAt = 0;
+    const progress = new Transform({
+      transform: (chunk, _encoding, done) => {
+        received += chunk.byteLength;
         const timestamp = this.now();
-        if (!quiet && timestamp - this.lastProgressAt >= 100) {
-          this.lastProgressAt = timestamp;
-          this.progress({
-            phase: 'download',
-            name,
-            received,
-            total,
-            percent: total ? Math.min(100, Math.floor((received / total) * 100)) : null
-          });
+        if (!quiet && timestamp - lastProgressAt >= 100) {
+          lastProgressAt = timestamp;
+          this.progress({ phase: 'download', name, received, total,
+            percent: total ? Math.min(100, Math.floor((received / total) * 100)) : null });
         }
+        done(null, chunk);
       }
-      await new Promise((resolve, reject) => output.end(error => error ? reject(error) : resolve()));
+    });
+    try {
+      await pipeline(Readable.fromWeb(response.body), progress, fs.createWriteStream(destination), { signal });
     } catch (error) {
-      output.destroy();
-      if (error?.name === 'AbortError') throw new UpdateError('The update was cancelled.', 'cancelled');
+      if (signal.aborted || error?.name === 'AbortError') throw new UpdateError('The update was cancelled.', 'cancelled');
       throw new UpdateError('The update download stopped before it finished. Try again.', 'download');
     }
     if (total && received !== total) throw new UpdateError('The update download was incomplete. Try again.', 'download');
@@ -334,50 +336,52 @@ class Updater {
     return received;
   }
 
-  async download() {
-    if (!this.release) throw new UpdateError('There is no update ready to download. Check for updates first.', 'no-release');
+  async download(version = this.release?.version) {
+    if (this.controller || this.installing) throw new UpdateError('An update is already in progress.', 'busy');
+    const release = this.release;
+    if (!release || version !== release.version) {
+      throw new UpdateError('The selected release is no longer ready to download. Check for updates again.', 'no-release');
+    }
     const blocker = this.installBlocker();
     if (blocker) throw new UpdateError(blocker, 'not-installable');
-    if (this.downloaded?.version === this.release.version) return this.downloaded;
-    if (this.downloaded) {
-      await fs.promises.rm(this.downloaded.directory, { recursive: true, force: true }).catch(() => {});
-      this.downloaded = null;
-    }
-    this.cancel();
-    this.controller = new AbortController();
-    this.progress({ phase: 'download', name: this.release.dmg.name, received: 0, total: this.release.dmg.size, percent: 0 });
+    if (this.downloaded?.version === version) return { version, size: this.downloaded.size };
+    const controller = this.controller = new AbortController();
+    const { signal } = controller;
+    this.progress({ phase: 'download', name: release.dmg.name, received: 0, total: release.dmg.size, percent: 0 });
     let directory;
     try {
       directory = await fs.promises.mkdtemp(path.join(this.tempRoot, 'canvas-pro-update-'));
-      this.workDirectory = directory;
-      const sumsPath = path.join(directory, this.release.sums.name);
-      const dmgPath = path.join(directory, this.release.dmg.name);
-      await this.fetchFile(this.release.sums.url, sumsPath, { name: this.release.sums.name, quiet: true });
-      const sumsBytes = await fs.promises.readFile(sumsPath);
-      if (this.release.sig) {
-        const sigPath = path.join(directory, this.release.sig.name);
-        await this.fetchFile(this.release.sig.url, sigPath, { name: this.release.sig.name, quiet: true });
-        if (!this.verifySignature(sumsBytes, await fs.promises.readFile(sigPath))) {
+      const sumsPath = path.join(directory, release.sums.name);
+      const dmgPath = path.join(directory, release.dmg.name);
+      await this.fetchFile(release.sums.url, sumsPath, { name: release.sums.name, quiet: true, signal });
+      const sumsBytes = await fs.promises.readFile(sumsPath, { signal });
+      if (release.sig) {
+        const sigPath = path.join(directory, release.sig.name);
+        await this.fetchFile(release.sig.url, sigPath, { name: release.sig.name, quiet: true, signal });
+        if (!this.verifySignature(sumsBytes, await fs.promises.readFile(sigPath, { signal }))) {
           throw new UpdateError('The checksum manifest has an invalid signature. The update was discarded and nothing was installed.', 'signature');
         }
       } else if (this.requireSignedManifest) {
         throw new UpdateError('This release has no signed checksum manifest. The update was discarded and nothing was installed.', 'signature');
       }
       const sums = parseChecksums(sumsBytes.toString('utf8'));
-      const expected = sums.get(path.basename(this.release.dmg.name));
+      const expected = sums.get(path.basename(release.dmg.name));
       if (!expected) throw new UpdateError('The release checksum does not list the downloaded disk image, so the update was not installed.', 'checksum-missing');
-      await this.fetchFile(this.release.dmg.url, dmgPath, { name: this.release.dmg.name, totalHint: this.release.dmg.size });
+      const size = await this.fetchFile(release.dmg.url, dmgPath, { name: release.dmg.name, totalHint: release.dmg.size, signal });
       this.progress({ phase: 'verify', message: 'Verifying the download…' });
-      const actual = await fileSha256(dmgPath);
+      const actual = await fileSha256(dmgPath, signal);
       if (actual !== expected) throw new UpdateError('The downloaded update did not match its SHA-256 checksum. It was discarded and nothing was installed.', 'checksum');
-      this.downloaded = { version: this.release.version, dmgPath, sumsPath, directory, expected };
-      this.controller = null;
-      return { version: this.release.version, size: (await fs.promises.stat(dmgPath)).size };
+      signal.throwIfAborted();
+      const previous = this.downloaded;
+      this.downloaded = { version, dmgPath, sumsPath, directory, expected, size };
+      if (previous) await fs.promises.rm(previous.directory, { recursive: true, force: true }).catch(() => {});
+      return { version, size };
     } catch (error) {
-      this.controller = null;
       if (directory) await fs.promises.rm(directory, { recursive: true, force: true }).catch(() => {});
-      this.workDirectory = null;
+      if (signal.aborted) throw new UpdateError('The update was cancelled.', 'cancelled');
       throw error instanceof UpdateError ? error : new UpdateError(error.message || 'The update could not be downloaded.', 'download');
+    } finally {
+      this.controller = null;
     }
   }
 
@@ -390,25 +394,38 @@ class Updater {
     }
   }
 
-  async install() {
+  async install(version = this.downloaded?.version) {
+    if (this.installing || this.controller) throw new UpdateError('An update is already in progress.', 'busy');
     const blocker = this.installBlocker();
     if (blocker) throw new UpdateError(blocker, 'not-installable');
-    if (!this.downloaded) throw new UpdateError('Download the update before installing it.', 'no-download');
+    const artifact = this.downloaded;
+    if (!artifact || artifact.version !== version) throw new UpdateError('Download the selected version before installing it.', 'no-download');
+    this.installing = true;
     this.progress({ phase: 'mount', message: 'Preparing the update…' });
-    if (this.platform === 'win32') {
-      const { dmgPath, expected } = this.downloaded;
-      if (await fileSha256(dmgPath) !== expected) throw new UpdateError('The installer checksum changed. Download it again.', 'checksum');
-      const child = this.spawnDetached(dmgPath, ['/SP-', '/SILENT', '/NORESTART', '/CANVASUPDATE=1', '/DIR=' + path.dirname(this.appBundle)]);
+    try {
+      if (await fileSha256(artifact.dmgPath) !== artifact.expected) {
+        throw new UpdateError('The installer checksum changed. Download it again.', 'checksum');
+      }
+      if (this.platform !== 'win32') return await this.installMac(artifact);
+      const child = this.spawnDetached(artifact.dmgPath, ['/SP-', '/SILENT', '/NORESTART', '/CANVASUPDATE=1', '/DIR=' + path.dirname(this.appBundle)]);
       await new Promise((resolve, reject) => { child.once('spawn', resolve); child.once('error', reject); });
       setTimeout(() => this.quit(), 250).unref?.();
       return { installing: true };
+    } catch (error) {
+      this.downloaded = null;
+      await fs.promises.rm(artifact.directory, { recursive: true, force: true }).catch(() => {});
+      this.installing = false;
+      throw error instanceof UpdateError ? error : new UpdateError(error.message || 'The update could not be installed.', 'install');
     }
+  }
+
+  async installMac(artifact) {
     let mount = null;
     let staged = null;
     let old = null;
     let helper = null;
     try {
-      const attached = await this.runCommand('/usr/bin/hdiutil', ['attach', '-nobrowse', '-noautoopen', '-readonly', '-plist', this.downloaded.dmgPath], { timeout: 120000, maxBuffer: 4 * 1024 * 1024 });
+      const attached = await this.runCommand('/usr/bin/hdiutil', ['attach', '-nobrowse', '-noautoopen', '-readonly', '-plist', artifact.dmgPath], { timeout: 120000, maxBuffer: 4 * 1024 * 1024 });
       mount = mountPointFromPlist(attached.stdout);
       if (!mount || !fs.existsSync(mount)) throw new UpdateError('The downloaded disk image could not be opened.', 'mount');
       const candidates = fs.readdirSync(mount, { withFileTypes: true })
@@ -419,8 +436,8 @@ class Updater {
       const mountedPlist = path.join(mountedApp, 'Contents/Info.plist');
       if (!fs.existsSync(mountedPlist)) throw new UpdateError('The downloaded app is incomplete.', 'bad-bundle');
       const mountedVersion = await this.plistValue(mountedPlist, 'CFBundleShortVersionString');
-      if (compareVersions(mountedVersion, this.release.version) !== 0) {
-        throw new UpdateError('The downloaded app is version ' + (mountedVersion || 'unknown') + ', not ' + this.release.version + '. Nothing was installed.', 'bad-version');
+      if (compareVersions(mountedVersion, artifact.version) !== 0) {
+        throw new UpdateError('The downloaded app is version ' + (mountedVersion || 'unknown') + ', not ' + artifact.version + '. Nothing was installed.', 'bad-version');
       }
       const currentPlist = path.join(this.appBundle, 'Contents/Info.plist');
       const currentIdentifier = await this.plistValue(currentPlist, 'CFBundleIdentifier');
@@ -452,29 +469,24 @@ class Updater {
       old = this.appBundle + '.previous-update';
       await fs.promises.rm(staged, { recursive: true, force: true }).catch(() => {});
       await fs.promises.rm(old, { recursive: true, force: true }).catch(() => {});
-      this.progress({ phase: 'install', message: 'Installing Canvas Pro ' + this.release.version + '…' });
+      this.progress({ phase: 'install', message: 'Installing Canvas Pro ' + artifact.version + '…' });
       await this.runCommand('/usr/bin/ditto', [mountedApp, staged], { timeout: 180000, maxBuffer: 4 * 1024 * 1024 });
       await this.runCommand('/usr/bin/hdiutil', ['detach', mount, '-force'], { timeout: 60000, maxBuffer: 1024 * 1024 }).catch(() => {});
       mount = null;
-      const log = path.join(this.downloaded.directory, 'install.log');
-      const script = path.join(this.downloaded.directory, 'install.sh');
+      const log = path.join(artifact.directory, 'install.log');
+      const script = path.join(artifact.directory, 'install.sh');
       await fs.promises.writeFile(script, SWAP_SCRIPT, { mode: 0o700 });
       helper = this.spawnDetached('/bin/bash', [script, String(process.pid), this.appBundle, staged, old, log, this.openCommand]);
       await waitForFile(log + '.started');
-      await fs.promises.rm(this.downloaded.dmgPath, { force: true }).catch(() => {});
-      await fs.promises.rm(this.downloaded.sumsPath, { force: true }).catch(() => {});
+      await fs.promises.rm(artifact.dmgPath, { force: true }).catch(() => {});
+      await fs.promises.rm(artifact.sumsPath, { force: true }).catch(() => {});
       setTimeout(() => this.quit(), 250).unref?.();
-      return { installing: true, version: this.release.version, bundle: this.appBundle };
+      return { installing: true, version: artifact.version, bundle: this.appBundle };
     } catch (error) {
       helper?.kill?.();
       if (mount) await this.runCommand('/usr/bin/hdiutil', ['detach', mount, '-force'], { timeout: 60000, maxBuffer: 1024 * 1024 }).catch(() => {});
       if (staged) await fs.promises.rm(staged, { recursive: true, force: true }).catch(() => {});
-      if (this.downloaded) {
-        await fs.promises.rm(this.downloaded.directory, { recursive: true, force: true }).catch(() => {});
-        this.downloaded = null;
-        this.workDirectory = null;
-      }
-      throw error instanceof UpdateError ? error : new UpdateError(error.message || 'The update could not be installed.', 'install');
+      throw error;
     }
   }
 }

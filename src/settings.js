@@ -500,10 +500,10 @@
         }
         status.textContent = 'Downloading Canvas Pro ' + update.version + '…';
         toast('Downloading Canvas Pro ' + update.version + '…');
-        await updateApi.updateDownload();
+        await updateApi.updateDownload(update.version);
         status.textContent = 'Installing Canvas Pro ' + update.version + '… The app will restart.';
         toast('Installing Canvas Pro ' + update.version + '… The app will restart.');
-        await updateApi.updateInstall();
+        await updateApi.updateInstall(update.version);
         status.textContent = 'Canvas Pro is restarting with version ' + update.version + '…';
         toast('Canvas Pro is restarting with version ' + update.version + '…');
       } catch (error) {

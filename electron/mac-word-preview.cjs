@@ -27,7 +27,7 @@ async function renderMacWordPreview(file,signal){
     const entries=(await fs.readdir(output)).filter(name=>/^Attachment\d+\.(?:pdf|png|jpe?g|gif|tiff?)$/i.test(name));
     if(entries.length>64)throw Error('Too many document preview attachments.');
     for(const name of entries){
-      signal?.throwIfAborted();
+      signal.throwIfAborted();
       const ext=path.extname(name).slice(1).toLowerCase();
       let data;
       if(mime[ext]){

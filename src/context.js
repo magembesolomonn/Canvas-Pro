@@ -20,8 +20,8 @@ async function chooseFileApplication(id){
  if(!dialog.open||$('#open-with-browse').onclick!==browse)return;
  status.hidden=apps.length>0;
  status.textContent='Choose Browse to find an app.';
- for(const {application,name} of apps){
-  const button=action(name,()=>choose(application));
+ for(const {association,name} of apps){
+  const button=action(name,()=>choose(association));
   button.type='button';
   list.append(button);
  }

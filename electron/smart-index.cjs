@@ -72,6 +72,7 @@ function palette(image){if(!image||image.isEmpty())return [];const {width,height
 class SmartIndex{
  captionCandidates;
  captionScanPending=true;
+ textBackfillCursor='';
  constructor({library,thumbnail,nativeImage,textEncoder=null,onUpdate=()=>{},onWork=()=>{},delay=()=>650,testMode=false}){Object.assign(this,{library,thumbnail,nativeImage,textEncoder,onUpdate,onWork,delay});this.db=library.db;this.closed=false;this.paused=testMode;this.powerPause=null;this.queue=new Set();this.textQueue=new Set();this.stateCache=null;this.db.exec(`CREATE TABLE IF NOT EXISTS asset_analysis(id TEXT PRIMARY KEY REFERENCES assets(id) ON DELETE CASCADE,summary TEXT NOT NULL DEFAULT '{}',text TEXT NOT NULL DEFAULT '',vector BLOB,model TEXT,version INTEGER NOT NULL DEFAULT 0,text_vector BLOB);
     CREATE TABLE IF NOT EXISTS asset_chunks(id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,chunk INTEGER NOT NULL,vector BLOB NOT NULL,model TEXT NOT NULL,PRIMARY KEY(id,chunk,model));CREATE VIRTUAL TABLE IF NOT EXISTS smart_fts USING fts5(id UNINDEXED,body,tokenize='unicode61');CREATE TRIGGER IF NOT EXISTS smart_delete AFTER DELETE ON assets BEGIN DELETE FROM smart_fts WHERE id=old.id;END;`);if(!this.db.prepare("SELECT 1 FROM pragma_table_info('asset_analysis') WHERE name='text_vector'").get())this.db.exec('ALTER TABLE asset_analysis ADD COLUMN text_vector BLOB');this.db.prepare("UPDATE asset_analysis SET summary=json_set(summary,'$.visualRetry',MIN(json_extract(summary,'$.visualRetry'),?), '$.visualAttempts',1) WHERE json_extract(summary,'$.visualRetry') IS NOT NULL AND json_extract(summary,'$.visualAttempts') IS NULL").run(Date.now()+visualRetryDelays[0]);if(this.db.prepare("SELECT pk FROM pragma_table_info('asset_chunks') WHERE name='chunk'").get().pk===0){
       this.db.exec('BEGIN; ALTER TABLE asset_chunks RENAME TO asset_chunks_old; CREATE TABLE asset_chunks(id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,chunk INTEGER NOT NULL,vector BLOB NOT NULL,model TEXT NOT NULL,PRIMARY KEY(id,chunk,model)); INSERT INTO asset_chunks SELECT * FROM asset_chunks_old; DROP TABLE asset_chunks_old; COMMIT;');
@@ -135,7 +136,43 @@ class SmartIndex{
    this.onWork();
  }
  schedule(){clearTimeout(this.timer);if(!this.closed&&!this.paused&&!this.powerPause)this.timer=setTimeout(()=>this.pump(),this.delay());}
- async pump(){if(this.closed||this.paused||this.powerPause||this.active)return;this.flushTextQueue();let id=this.queue.values().next().value;if(id)this.queue.delete(id);else id=this.db.prepare('SELECT a.id FROM assets a LEFT JOIN asset_analysis s ON s.id=a.id WHERE a.trash=0 AND COALESCE(s.version,0)<1 LIMIT 1').get()?.id;if(!id)return;const controller=this.activeController=new AbortController();this.active=this.analyze(id,controller.signal);try{await this.active;}finally{if(controller.signal.aborted&&!this.closed&&this.queue.size<2000)this.queue.add(id);this.activeController=null;this.active=null;this.schedule();}}
+ async pump(){
+  if(this.closed||this.paused||this.powerPause||this.active)return;
+  this.flushTextQueue();
+  let id=this.queue.values().next().value;
+  if(id)this.queue.delete(id);
+  else id=this.db.prepare('SELECT a.id FROM assets a LEFT JOIN asset_analysis s ON s.id=a.id WHERE a.trash=0 AND COALESCE(s.version,0)<1 LIMIT 1').get()?.id;
+  const backfill=id?null:this.db.prepare(`
+   SELECT s.id,s.text FROM asset_analysis s JOIN assets a ON a.id=s.id
+   WHERE s.id>? AND a.trash=0 AND s.text<>'' AND NOT EXISTS (
+    SELECT 1 FROM asset_chunks c WHERE c.id=s.id AND c.model=?
+   ) ORDER BY s.id LIMIT 1
+  `).get(this.textBackfillCursor,TEXT_MODEL);
+  if(!id&&!backfill)return;
+  const controller=this.activeController=new AbortController();
+  this.active=id?this.analyze(id,controller.signal):this.backfillText(backfill,controller.signal);
+  try{await this.active;}finally{
+   if(id&&controller.signal.aborted&&!this.closed&&this.queue.size<2000)this.queue.add(id);
+   this.activeController=null;this.active=null;this.schedule();
+  }
+ }
+ async textVectors(text){
+  const chunks=textChunks(text);
+  return this.textEncoder?(await Promise.all(chunks.map(chunk=>this.textEncoder(chunk)))).filter(Boolean):embedTexts(chunks);
+ }
+ async backfillText({id,text},signal){
+  try{
+   const vectors=await this.textVectors(text);
+   if(this.closed||signal.aborted||this.library.deleting.has(id)||!vectors.length)return;
+   const current=this.db.prepare(`
+    SELECT s.text FROM asset_analysis s JOIN assets a ON a.id=s.id WHERE a.id=? AND a.trash=0
+   `).get(id);
+   if(current?.text===text)this.putChunks(id,vectors);
+  }catch{
+  }finally{
+   if(!signal.aborted)this.textBackfillCursor=id;
+  }
+ }
  async analyze(id,signal){
    try{
      signal?.throwIfAborted();
@@ -169,18 +206,11 @@ class SmartIndex{
        }
      }
      if(this.closed||signal?.aborted)return;
-     let textVector=null;
-     if(!error&&extracted){
-      const chunks=textChunks(extracted);
-      const vectors=this.textEncoder?(await Promise.all(chunks.map(chunk=>this.textEncoder(chunk)))).filter(Boolean):await embedTexts(chunks);
-      if(vectors.length){
-       textVector=vectors[0];
-       this.putChunks(id,vectors);
-      }
-     }
+     const vectors=!error&&extracted?await this.textVectors(extracted):[];
      if(this.closed||signal?.aborted||this.library.deleting.has(id))return;
      const current=this.library.asset(id);
      if(current.trash)return;
+     if(vectors.length)this.putChunks(id,vectors);
      let renamed='';
      const old=this.info(id)||{};
      if(meaninglessName(current.name)){
@@ -195,7 +225,7 @@ class SmartIndex{
        tags:[...(old.tags||[]),...labels.map(label=>label.label),...swatches.map(color=>color.name)],
        state:error?'unavailable':'indexed',error,analyzedAt:Date.now(),
        ...(renamed?{originalName:old.originalName||current.name}:{})
-     },version:1,...(textVector?{text_vector:textVector}:{})});
+     },version:1,...(vectors.length?{text_vector:vectors[0]}:{})});
      if(renamed)this.onUpdate({id,smart:this.indexText(id),name:renamed});
      else if(visual&&needsCaption(current,old.originalName)&&!old.caption&&!old.captionUnavailable){this.captionScanPending=true;this.onWork();}
    }catch(error){
@@ -205,9 +235,16 @@ class SmartIndex{
    }
  }
  putChunks(id,vectors){
-  this.db.prepare('DELETE FROM asset_chunks WHERE id=?').run(id);
   const statement=this.db.prepare('INSERT INTO asset_chunks(id,chunk,vector,model) VALUES(?,?,?,?)');
-  vectors.forEach((vector,chunk)=>statement.run(id,chunk,Buffer.from(new Float32Array(vector).buffer),TEXT_MODEL));
+  this.db.exec('SAVEPOINT replace_text_chunks');
+  try{
+   this.db.prepare('DELETE FROM asset_chunks WHERE id=? AND model=?').run(id,TEXT_MODEL);
+   vectors.forEach((vector,chunk)=>statement.run(id,chunk,Buffer.from(new Float32Array(vector).buffer),TEXT_MODEL));
+   this.db.exec('RELEASE replace_text_chunks');
+  }catch(error){
+   this.db.exec('ROLLBACK TO replace_text_chunks; RELEASE replace_text_chunks');
+   throw error;
+  }
  }
  async search(query,vector,isCancelled=()=>false){
    const tokens=expand(query),scores=new Map();

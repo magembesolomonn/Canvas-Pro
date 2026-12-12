@@ -42,10 +42,10 @@ using System.Reflection;
 [assembly: AssemblyTitle(${JSON.stringify(title)})]
 public static class OpenWithProbe {
  public static int Main(string[] args) {
-  if (args.Length != 1) return 1;
+  if (args.Length != 2 || args[0] != "--registered-open") return 1;
   string folder = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
   string marker = Path.Combine(folder, "open-with-proof.txt");
-  File.WriteAllText(marker + ".part", args[0] + "\\n" + File.ReadAllText(args[0]));
+  File.WriteAllText(marker + ".part", args[1] + "\\n" + File.ReadAllText(args[1]));
   File.Move(marker + ".part", marker);
   return 0;
  }
@@ -53,7 +53,7 @@ public static class OpenWithProbe {
  const csc=path.join(process.env.WINDIR,'Microsoft.NET/Framework64/v4.0.30319/csc.exe');
  if(!missing)execFileSync(csc,['/nologo','/target:winexe','/out:'+program,source]);
  const reg=(...args)=>execFileSync('reg.exe',args,{windowsHide:true});
- reg('add',programKey+'\\shell\\open\\command','/ve','/d','"'+program+'" "%1"','/f');
+ reg('add',programKey+'\\shell\\open\\command','/ve','/d','"'+program+'" --registered-open "%1"','/f');
  reg('add',fileKey,'/v',progId,'/t','REG_NONE','/f');
  return {title,proof,dispose(){
   reg('delete',fileKey,'/v',progId,'/f');

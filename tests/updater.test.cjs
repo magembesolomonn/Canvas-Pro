@@ -250,7 +250,7 @@ test('a bad checksum discards the download and leaves no update behind', async (
   }
 });
 
-test('install stages the new bundle and hands the swap to a detached helper', async () => {
+test('a verified download stays pinned through another release check and installs offline', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'canvas-updater-install-'));
   try {
     const bundle = fakeBundle(root);
@@ -259,13 +259,39 @@ test('install stages the new bundle and hands the swap to a detached helper', as
     fs.mkdirSync(path.join(mountedApp, 'Contents'), { recursive: true });
     fs.writeFileSync(path.join(mountedApp, 'Contents/Info.plist'), 'new');
     const calls = [];
+    const payload = Buffer.from('dmg');
+    const checksum = crypto.createHash('sha256').update(payload).digest('hex');
+    const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
+    const release = releasePayload('1.1.4');
+    const [{ name: dmgName, browser_download_url: dmgURL }, { browser_download_url: sumsURL }] = release.assets;
+    release.assets[0].size = payload.length;
+    const sigURL = 'https://example.test/update.sig';
+    release.assets.push({ name: 'update.sig', browser_download_url: sigURL });
+    const manifest = Buffer.from(checksum + '  ' + dmgName + '\n');
+    const signature = crypto.sign(null, manifest, privateKey);
+    let currentRelease = release, offline = false, markStarted, resumeDownload;
+    const started = new Promise(resolve => { markStarted = resolve; });
+    const waiting = new Promise(resolve => { resumeDownload = resolve; });
     const updater = new Updater({
       currentVersion: '1.1.3',
       appBundle: bundle,
       isPackaged: true,
       allowAnyLocation: true,
-      allowUnsigned: true,
+      requireSignedManifest: true,
+      verifySignature: (data, sig) => crypto.verify(null, data, publicKey, sig),
       tempRoot: root,
+      fetchImpl: async url => {
+        assert.equal(offline, false, 'Installation must work without a network request');
+        if (url === RELEASE_API) return jsonResponse(currentRelease);
+        if (url === sumsURL) {
+          markStarted();
+          await waiting;
+          return new Response(manifest);
+        }
+        if (url === sigURL) return new Response(signature);
+        if (url === dmgURL) return new Response(payload);
+        throw Error('Unexpected download URL: ' + url);
+      },
       runCommand: async (command, args) => {
         calls.push([command, ...args]);
         if (command === '/usr/bin/hdiutil' && args[0] === 'attach') {
@@ -291,14 +317,18 @@ test('install stages the new bundle and hands the swap to a detached helper', as
       },
       quit: () => calls.push(['quit'])
     });
-    updater.release = { version: '1.1.4', dmg: { name: 'Canvas-Pro-1.1.4-apple-silicon.dmg' } };
-    const directory = path.join(root, 'download');
-    fs.mkdirSync(directory);
-    const dmgPath = path.join(directory, 'Canvas-Pro-1.1.4-apple-silicon.dmg');
-    fs.writeFileSync(dmgPath, 'dmg');
-    updater.downloaded = { version: '1.1.4', dmgPath, sumsPath: path.join(directory, 'SHA256SUMS.txt'), directory };
-
-    const result = await updater.install();
+    const selected = await updater.check();
+    const downloading = updater.download(selected.version);
+    await started;
+    currentRelease = releasePayload('1.1.5');
+    currentRelease.assets.push({ name: 'update.sig', browser_download_url: sigURL });
+    assert.equal((await updater.check()).version, '1.1.5');
+    await assert.rejects(updater.download('1.1.5'), { code: 'busy' });
+    resumeDownload();
+    assert.deepEqual(await downloading, { version: '1.1.4', size: payload.length });
+    offline = true;
+    await assert.rejects(updater.install('1.1.5'), { code: 'no-download' });
+    const result = await updater.install(selected.version);
     assert.equal(result.installing, true);
     assert.equal(result.version, '1.1.4');
     assert.ok(calls.some(call => call[0] === '/usr/bin/ditto'));
@@ -331,6 +361,53 @@ test('install stages the new bundle and hands the swap to a detached helper', as
   }
 });
 
+test('a destination write failure and cancelled download can both be retried', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'canvas-updater-retry-'));
+  try {
+    const bundle = fakeBundle(root);
+    const release = releasePayload('1.1.4');
+    const payload = Buffer.from('dmg');
+    const checksum = crypto.createHash('sha256').update(payload).digest('hex');
+    const [dmg, sums] = release.assets;
+    dmg.size = payload.length;
+    let attempt = 'write failure', startTransfer;
+    const transferring = new Promise(resolve => { startTransfer = resolve; });
+    const updater = new Updater({
+      currentVersion: '1.1.3', appBundle: bundle, allowAnyLocation: true, tempRoot: root,
+      fetchImpl: async url => {
+        if (url === RELEASE_API) return jsonResponse(release);
+        if (url === sums.browser_download_url && attempt === 'write failure') {
+          const folder = fs.readdirSync(root).find(name => name.startsWith('canvas-pro-update-'));
+          fs.mkdirSync(path.join(root, folder, sums.name));
+          return new Response(new ReadableStream());
+        }
+        if (url === sums.browser_download_url) return new Response(checksum + '  ' + dmg.name + '\n');
+        if (attempt === 'cancel') {
+          startTransfer();
+          return new Response(new ReadableStream());
+        }
+        return new Response(payload);
+      }
+    });
+    const { version } = await updater.check();
+    await assert.rejects(updater.download(version), { code: 'download' });
+    assert.ok(!fs.readdirSync(root).some(name => name.startsWith('canvas-pro-update-')));
+    attempt = 'cancel';
+    const cancelled = assert.rejects(updater.download(version), { code: 'cancelled' });
+    await transferring;
+    updater.cancel();
+    await cancelled;
+    assert.ok(!fs.readdirSync(root).some(name => name.startsWith('canvas-pro-update-')));
+    attempt = 'success';
+    assert.deepEqual(await updater.download(version), { version, size: payload.length });
+    fs.writeFileSync(updater.downloaded.dmgPath, 'modified after verification');
+    await assert.rejects(updater.install(version), { code: 'checksum' });
+    assert.equal(updater.downloaded, null);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('unsigned checksum manifests are rejected only when required', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'canvas-updater-unsigned-'));
   try {
@@ -340,7 +417,7 @@ test('unsigned checksum manifests are rejected only when required', async () => 
       isPackaged: true,
       allowAnyLocation: true,
       requireSignedManifest: true,
-      fetchImpl: async () => jsonResponse(releasePayload('1.1.4'))
+      fetchImpl: async url => jsonResponse(url === RELEASE_API ? releasePayload('1.1.4') : [])
     });
     const result = await updater.check();
     assert.equal(result.installable, false);
@@ -348,6 +425,31 @@ test('unsigned checksum manifests are rejected only when required', async () => 
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('Windows selects the highest signed installer release when latest is Mac-only', async () => {
+  const windows = version => {
+    const release = releasePayload(version);
+    release.assets.push({ name: 'Canvas-Pro-' + version + '-windows-x64.exe', size: 200 },
+      { name: 'update.sig' });
+    return release;
+  };
+  const updater = new Updater({
+    currentVersion: '1.1.23',
+    platform: 'win32',
+    fetchImpl: async url => jsonResponse(url === RELEASE_API ? releasePayload('1.1.30') : [
+      { ...windows('1.1.29'), prerelease: true },
+      windows('1.1.24'),
+      windows('1.1.26'),
+      releasePayload('1.1.30'),
+      { ...windows('1.1.28'), draft: true }
+    ])
+  });
+  updater.installBlocker = () => null;
+  const result = await updater.check();
+  assert.equal(result.version, '1.1.26');
+  assert.equal(result.installable, true);
+  assert.equal(updater.release.dmg.name, 'Canvas-Pro-1.1.26-windows-x64.exe');
 });
 
 test('download refuses a checksum manifest with an invalid signature', async () => {

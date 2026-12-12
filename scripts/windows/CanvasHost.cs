@@ -32,6 +32,10 @@ class CanvasHost {
                 AssociatedApps.List(args[1]);
                 return 0;
             }
+            if (args.Length == 3 && args[0] == "--open-associated") {
+                AssociatedApps.Open(args[1], args[2]);
+                return 0;
+            }
             if (args.Length == 1 && args[0] == "--share") {
                 var paths = new System.Collections.Generic.List<string>();
                 string line;

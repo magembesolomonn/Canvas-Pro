@@ -2,13 +2,14 @@ const { app, BrowserWindow, ipcMain, dialog, clipboard, nativeImage, shell, prot
 const path = require('node:path');
 const fs = require('node:fs');
 const { pathToFileURL } = require('node:url');
-const { execFile,spawn } = require('node:child_process');
+const { execFile, spawn } = require('node:child_process');
 const { promisify } = require('node:util');
 const run = promisify(execFile);
 const { Library } = require('./library.cjs');
 const {LibraryLocation}=require('./library-location.cjs');
 const { MediaCache } = require('./media-cache.cjs');
 const { fileResponse } = require('./file-response.cjs');
+const { createDocumentPreview, wordViewerResource } = require('./document-preview.cjs');
 const { clipboardData } = require('./clipboard-data.cjs');
 const crypto=require('node:crypto');
 const {CanvasStore,normalize:normalizeCanvasItem}=require('./canvas-store.cjs');
@@ -711,22 +712,29 @@ app.whenReady().then(async () => {
     }
   });
 
-  const wordPDFPreviews=new Map();
+  const documents=createDocumentPreview({
+    userData:app.getPath('userData'),
+    thumbnail:(owner,id)=>owner===library?thumbnail(id,true):null
+  });
+  ipcMain.handle('document-preview',async(event,id,token)=>{
+    trusted(event);
+    const cancel=()=>documents.cancel(token);
+    event.sender.once('render-process-gone',cancel);
+    event.sender.once('destroyed',cancel);
+    try{return await documents.request(library,id,token);}
+    finally{
+      event.sender.removeListener('render-process-gone',cancel);
+      event.sender.removeListener('destroyed',cancel);
+    }
+  });
+  ipcMain.on('cancel-document-preview',(event,token)=>{
+    trusted(event);
+    documents.cancel(token);
+  });
   protocol.handle('asset', async request => {
     try {
       const u = new URL(request.url);
-      if(u.hostname==='word-viewer'){
-        const resources={
-          '/':['src/word-preview.html','text/html'],
-          '/word-preview.css':['src/word-preview.css','text/css'],
-          '/word-preview.js':['src/word-preview.js','text/javascript'],
-          '/docx-preview.js':['node_modules/docx-preview/dist/docx-preview.min.js','text/javascript'],
-          '/jszip.js':['node_modules/jszip/dist/jszip.min.js','text/javascript']
-        };
-        if(!Object.hasOwn(resources,u.pathname))return new Response(null,{status:404});
-        const [file,type]=resources[u.pathname];
-        return new Response(await fs.promises.readFile(path.join(__dirname,'..',file)),{headers:{'Content-Type':type,'X-Content-Type-Options':'nosniff'}});
-      }
+      if(u.hostname==='word-viewer')return await wordViewerResource(u.pathname);
       if(u.hostname==='ai'){const relative=decodeURIComponent(u.pathname);const file=localModel.file(relative)||windowsTextModel?.file(relative);return file?await fileResponse(file,request):new Response('',{status:404});}
       if(u.hostname==='pinterest-image'){
         const pin=pinterest.get(u.pathname.slice(1));
@@ -746,39 +754,7 @@ app.whenReady().then(async () => {
         const file=compactThumbnailPath(base);
         return file?await fileResponse(file,request):new Response(null,{status:404});
       }
-      if(u.hostname==='document-pdf'){
-        const {ext,size}=library.asset(id);
-        const file=library.file(id);
-        if(ext==='ai'){
-          const handle=await fs.promises.open(file);
-          try{
-            const header=Buffer.alloc(5);
-            await handle.read(header);
-            if(header.toString()!=='%PDF-')return new Response(null,{status:415});
-          }finally{await handle.close();}
-          const response=await fileResponse(file,request);
-          response.headers.set('Content-Type','application/pdf');
-          return response;
-        }
-        if(process.platform==='win32'&&['docx','xls','ppt'].includes(ext)&&size<=100*1024*1024){
-          const convert=()=>require('./windows-document.cjs').convert(file,app.getPath('userData'),'pdf');
-          if(ext!=='docx')return new Response(await convert(),{headers:{'Content-Type':'application/pdf'}});
-          let preview=wordPDFPreviews.get(file);
-          if(!preview){
-            preview=convert().finally(()=>wordPDFPreviews.delete(file));
-            wordPDFPreviews.set(file,preview);
-          }
-          return new Response(await preview,{headers:{'Content-Type':'application/pdf','Cache-Control':'no-store'}});
-        }
-        return new Response(null,{status:415});
-      }
-      if(u.hostname==='word-system-preview'){
-        if(process.platform!=='darwin')return new Response(null,{status:415});
-        const {ext,size}=library.asset(id);
-        if(ext!=='docx'||size>32*1024*1024)return new Response(null,{status:415});
-        const preview=await require('./mac-word-preview.cjs').renderMacWordPreview(library.file(id),request.signal);
-        return Response.json(preview,{headers:{'Cache-Control':'no-store','Access-Control-Allow-Origin':'null'}});
-      }
+      if(u.hostname==='document-pdf')return await documents.pdf(library,id,request);
       if(u.hostname==='image-detail'){
         const size=Number(u.searchParams.get('size'));
         if(!previewSizes.has(size))return new Response(null,{status:400});
@@ -858,8 +834,8 @@ app.whenReady().then(async () => {
     if(background===true&&(!app.isPackaged||testMode))return null;
     return getUpdater().check();
   });
-  ipcMain.handle('update-download',event=>{trusted(event);return getUpdater().download();});
-  ipcMain.handle('update-install',event=>{trusted(event);return getUpdater().install();});
+  ipcMain.handle('update-download',(event,version)=>{trusted(event);return getUpdater().download(version);});
+  ipcMain.handle('update-install',(event,version)=>{trusted(event);return getUpdater().install(version);});
   ipcMain.handle('canvas-create',(event,name)=>{trusted(event);return canvasStore.create(name);});
   ipcMain.handle('canvas-get',(event,id)=>{trusted(event);return canvasStore.get(id);});
   ipcMain.handle('canvas-rename',(event,id,name)=>{trusted(event);return canvasStore.rename(id,name);});
@@ -1027,8 +1003,8 @@ app.whenReady().then(async () => {
   async function windowsOpenWithApps(file){
     const {stdout}=await run(path.join(path.dirname(process.execPath),'CanvasHost.exe'),['--associated-apps',file],{windowsHide:true,timeout:10000});
     return stdout.split(/\r?\n/).filter(Boolean).map(line=>{
-      const [application,name]=line.split('\t').map(value=>Buffer.from(value,'base64').toString('utf8'));
-      return {application,name};
+      const [application,name,association]=line.split('\t').map(value=>Buffer.from(value,'base64').toString('utf8'));
+      return {application,name,association};
     }).filter(({application})=>{
       try{
         const real=fs.realpathSync(application);
@@ -1045,15 +1021,17 @@ app.whenReady().then(async () => {
     trusted(event);
     const owner=library,file=owner.file(id);
     if(process.platform==='win32'){
-      let application;
-      if(choice===null){
-        const result=await dialog.showOpenDialog(win,{title:'Choose an app',properties:['openFile'],filters:[{name:'Applications',extensions:['exe']}]});
-        if(result.canceled)return;
-        application=result.filePaths[0];
-      }else{
+      if(choice!==null){
         const apps=await windowsOpenWithApps(file);
-        application=apps.find(entry=>entry.application===choice)?.application;
+        const selected=apps.find(entry=>entry.association===choice);
+        if(!selected)throw Error('The selected app is no longer available.');
+        if(library!==owner)throw Error('The library changed.');
+        await run(path.join(path.dirname(process.execPath),'CanvasHost.exe'),['--open-associated',owner.file(id),selected.association],{windowsHide:true,timeout:15000});
+        return;
       }
+      const result=await dialog.showOpenDialog(win,{title:'Choose an app',properties:['openFile'],filters:[{name:'Applications',extensions:['exe']}]});
+      if(result.canceled)return;
+      const application=result.filePaths[0];
       if(!application||path.extname(application).toLowerCase()!=='.exe')throw Error('The selected app is no longer available.');
       if(library!==owner)throw Error('The library changed.');
       const child=spawn(application,[owner.file(id)],{detached:true,stdio:'ignore'});
@@ -1118,20 +1096,6 @@ app.whenReady().then(async () => {
   ipcMain.handle('rename-tag',(event,oldName,newName)=>{trusted(event);const name=String(oldName||'').trim();if(!name)throw new Error('Tag not found.');const ids=tagAssetIds(name);if(!ids.length)throw new Error('Tag not found.');workbench.change(ids,()=>library.renameTag(name,String(newName||'').trim()),'Rename tag');return {renamed:ids.length};});
   ipcMain.handle('delete-tag',async(event,name)=>{trusted(event);const tag=String(name||'').trim();const ids=tagAssetIds(tag);if(!ids.length)throw new Error('Tag not found.');const answer=await dialog.showMessageBox(win,{type:'question',message:'Remove “'+tag+'”?',detail:'The tag will be removed from '+ids.length+' '+(ids.length===1?'file':'files')+'. The files stay in your library.',buttons:['Cancel','Remove Tag'],defaultId:0,cancelId:0});if(answer.response!==1)return {cancelled:true};workbench.change(ids,()=>library.removeTag(tag),'Remove tag');return {removed:ids.length};});
   ipcMain.handle('bulk-update',(event,ids,operation)=>{trusted(event);return workbench.change(ids,()=>library.updateMany(ids,operation),'Edit selection');});
-  ipcMain.handle('read-document',async(event,id)=>{
-    trusted(event);
-    const {ext}=library.asset(id);
-    if(!['doc','rtf','odt'].includes(ext))throw new Error('Unsupported document format.');
-    const file=library.file(id);
-    if((await fs.promises.stat(file)).size>100*1024*1024)throw new Error('Use Quick Look or open the original for this large document.');
-    if(process.platform==='win32')return require('./windows-document.cjs').convert(file,app.getPath('userData'));
-    try{
-      const {stdout}=await run('/usr/bin/textutil',['-format',ext,'-convert','docx','-stdout','-strip','-noload','-nostore','--',file],{timeout:20000,maxBuffer:32*1024*1024,encoding:'buffer'});
-      return stdout;
-    }catch{
-      throw new Error('The document could not be converted. Try Quick Look or open the original.');
-    }
-  });
   ipcMain.handle('read-text',async(event,id)=>{trusted(event);const a=library.asset(id);if(!['md','txt','json','csv','css','js','ts','log','xml'].includes(a.ext)||a.size>2*1024*1024)throw new Error('Text preview is unavailable for this file.');return fs.promises.readFile(library.file(id),'utf8');});
   function registerBrowserConnection(){
     const testHome=testMode?process.env.CANVAS_TEST_BROWSER_HOME:null;

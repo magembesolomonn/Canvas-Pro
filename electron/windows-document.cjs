@@ -7,10 +7,11 @@ const { createWriteStream } = require('node:fs');
 const { pipeline } = require('node:stream/promises');
 const { Readable, Transform } = require('node:stream');
 const run = require('node:util').promisify(require('node:child_process').execFile);
+const { sharedWork } = require('./shared-work.cjs');
 const version = '26.8.3';
 const filename = 'LibreOffice_26.8.3_Win_x86-64.msi';
 const expected = '0e6918c273eabbdbbd800ee0dacbbf130a14c13c2e4cec861b06dd59e015bf94';
-let installing;
+const install = sharedWork();
 
 async function findProgram(root) {
   for (const directory of ['', 'LibreOffice', 'PFiles/LibreOffice', 'Program Files/LibreOffice']) {
@@ -20,7 +21,7 @@ async function findProgram(root) {
   return null;
 }
 
-async function prepare(root) {
+async function prepare(root, signal) {
   const target = path.join(root, version);
   const cached = await findProgram(target);
   if (cached) return cached;
@@ -28,18 +29,19 @@ async function prepare(root) {
   const stage = await fs.mkdtemp(path.join(root,'prepare-'));
   try {
     const msi = path.join(stage, filename);
-    const response = await fetch('https://download.documentfoundation.org/libreoffice/stable/'+version+'/win/x86_64/'+filename, {signal: AbortSignal.timeout(600000)});
+    const response = await fetch('https://download.documentfoundation.org/libreoffice/stable/'+version+'/win/x86_64/'+filename, {signal: AbortSignal.any([signal, AbortSignal.timeout(600000)])});
     if (!response.ok) throw Error('Converter download failed.');
     const hash = createHash('sha256');
-    await pipeline(Readable.fromWeb(response.body),new Transform({transform(chunk,encoding,done){hash.update(chunk);done(null,chunk);}}),createWriteStream(msi));
+    await pipeline(Readable.fromWeb(response.body),new Transform({transform(chunk,encoding,done){hash.update(chunk);done(null,chunk);}}),createWriteStream(msi),{signal});
     if (hash.digest('hex')!==expected) throw Error('Converter verification failed.');
     const image = path.join(stage,'image');
     const resources=path.resolve(__dirname,'../..');
     const extractor=path.join(resources,'lessmsi','lessmsi.exe');
-    await run(extractor,['x',msi,image+path.sep],{timeout:300000,windowsHide:true,maxBuffer:16*1024*1024});
+    await run(extractor,['x',msi,image+path.sep],{signal,timeout:300000,windowsHide:true,maxBuffer:16*1024*1024});
     const queue=[image];
     let program;
     while(queue.length&&!program){
+      signal.throwIfAborted();
       const directory=queue.shift();
       if(path.basename(directory).toLowerCase()==='program' && await fs.stat(path.join(directory,'soffice.com')).then(s=>s.isFile(),()=>false)){
         program=directory;break;
@@ -49,21 +51,46 @@ async function prepare(root) {
       }
     }
     if(!program)throw Error('Converter extraction failed.');
-    await fs.rename(path.dirname(program),target);
+    signal.throwIfAborted();
+    try{await fs.rename(path.dirname(program),target);}
+    catch(error){if(!await findProgram(target))throw error;}
     return await findProgram(target);
-  } finally { await fs.rm(stage,{recursive:true,force:true}); }
+  } finally { await fs.rm(stage,{recursive:true,force:true,maxRetries:3}); }
 }
 
-async function convert(file, userData, format = 'docx') {
-  installing ??= prepare(path.join(userData,'Document Converter')).finally(()=>{installing=null;});
-  const exe = await installing;
+async function runConversion(exe,args,signal){
+  const timeout=AbortSignal.timeout(60000);
+  const lifetime=signal?AbortSignal.any([signal,timeout]):timeout;
+  lifetime.throwIfAborted();
+  const conversion=run(exe,args,{windowsHide:true});
+  let stopping;
+  const stop=()=>{
+    const pid=conversion.child.pid;
+    if(!pid)return;
+    stopping=run(path.join(process.env.SystemRoot,'System32','taskkill.exe'),['/PID',String(pid),'/T','/F'],{timeout:5000,windowsHide:true})
+      .catch(()=>conversion.child.kill());
+  };
+  lifetime.addEventListener('abort',stop,{once:true});
+  try{
+    await conversion;
+    lifetime.throwIfAborted();
+  }finally{
+    lifetime.removeEventListener('abort',stop);
+    await stopping;
+  }
+}
+
+async function convert(file, userData, format = 'docx', signal) {
+  const root=path.join(userData,'Document Converter');
+  const exe=await install(root,innerSignal=>prepare(root,innerSignal),signal);
+  signal?.throwIfAborted();
   const dir = await fs.mkdtemp(path.join(os.tmpdir(),'canvas-document-'));
   try {
     const profile = pathToFileURL(path.join(dir,'profile')).href;
-    await run(exe,['-env:UserInstallation='+profile,'--headless','--norestore','--convert-to',format,'--outdir',dir,file],{timeout:60000,windowsHide:true});
+    await runConversion(exe,['-env:UserInstallation='+profile,'--headless','--norestore','--convert-to',format,'--outdir',dir,file],signal);
     const output = path.join(dir,path.parse(file).name+'.'+format);
     if ((await fs.stat(output)).size>32*1024*1024) throw Error('Converted document exceeds the reader limit.');
-    return await fs.readFile(output);
-  } finally { await fs.rm(dir,{recursive:true,force:true}); }
+    return await fs.readFile(output,{signal});
+  } finally { await fs.rm(dir,{recursive:true,force:true,maxRetries:3}); }
 }
 module.exports={convert};
