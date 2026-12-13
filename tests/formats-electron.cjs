@@ -53,10 +53,10 @@ fs.writeFileSync(project,'<?xml version="1.0"?><AfterEffectsProject/>');
 const pdf=path.join(folder,'Document preview.pdf');
 const generator=new BrowserWindow({show:false});
 try{
- await generator.loadURL('data:text/html,<h1 style="color:red">PDF page preview</h1>');
+ await generator.loadURL('data:text/html,'+encodeURIComponent('<h1 style="color:red">PDF page preview</h1><h2 style="break-before:page">Second PDF page</h2>'));
  fs.writeFileSync(pdf,await generator.webContents.printToPDF({printBackground:true}));
 }finally{generator.destroy();}
-const samples=[...documents,pdf,jpg,project,...['Preview.avif','Silence.ogg','test-tone.wav'].map(name=>path.join(__dirname,'fixtures',name))];
+const samples=[source,...documents,pdf,jpg,project,...['Preview.avif','Silence.ogg','test-tone.wav'].map(name=>path.join(__dirname,'fixtures',name))];
 await run(`api.importPaths(${JSON.stringify(samples)},null).then(()=>refresh())`);
 for(const ext of ['doc','avif','jpeg','wav','ogg','aepx']){
  const result=await run(`(async()=>{
@@ -105,6 +105,14 @@ assert.ok(await waitFor(()=>wordFrame.executeJavaScript(`(()=>{
  return innerWidth===420&&page.left>=0&&page.right<=innerWidth;
 })()`)),'Word pages should fit in a narrow preview');
 assert.ok(await waitFor(()=>wordFrame.executeJavaScript("!!document.querySelector('#word-pages svg image')?.getAttribute('href')?.startsWith('blob:')")),'Embedded image did not load');
+await run(`(()=>{
+ previewPlayer.find();
+ const field=$('.document-find input');
+ field.value='Formatted title';
+ field.dispatchEvent(new Event('input'));
+})()`);
+assert.ok(await waitFor(()=>wordFrame.executeJavaScript("getSelection()?.toString()==='Formatted title'")),'Find in DOCX did not select the matching text');
+await run('previewPlayer.closeFind()');
 await wordFrame.executeJavaScript("document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));true");
 assert.ok(await waitFor(()=>run("$('#preview').hidden")),'Escape should close the Word preview');
 const layoutFixture=path.join(folder,'Floating Word layout.docx');
@@ -116,21 +124,58 @@ await run("select(assets.find(asset=>asset.name==='Floating Word layout.docx').i
 assert.ok(await waitFor(()=>run("!!$('#preview-content .word-preview-frame:not([hidden])')")),'System Word layout preview did not load');
 const systemWordFrame=win.webContents.mainFrame.frames.find(frame=>frame.url==='asset://word-viewer/');
 assert.ok(await systemWordFrame.executeJavaScript("document.querySelector('.system-word-pages')?.textContent.includes('Floating title')"),'The system layout should preserve floating text boxes');
-assert.equal(await run("$('#preview-content .reader-toolbar').textContent"),'Open With…');
 assert.ok(await run(`(()=>{
- const controls=$('#preview-content .reader-toolbar'),button=controls.querySelector('button');
+ const controls=$('#preview-content .reader-toolbar');
  const previous=document.body.classList.contains('light-mode');
  try{
-  return [false,true].every(light=>{
+  return [...controls.querySelectorAll('button')].some(button=>button.textContent==='Open With…')&&[false,true].every(light=>{
    document.body.classList.toggle('light-mode',light);
-   return getComputedStyle(controls).backgroundColor==='rgba(0, 0, 0, 0)'&&
-    controls.getBoundingClientRect().width===button.getBoundingClientRect().width;
+   return getComputedStyle(controls).backgroundColor==='rgba(0, 0, 0, 0)';
   });
  }finally{document.body.classList.toggle('light-mode',previous);}
-})()`),'Open With should have no full-width bar in either theme');
+})()`),'Open With should sit on a transparent toolbar in both themes');
 await run('closePreview()');
+const exactLetter=process.env.CANVAS_TEST_STUDENT_WARNING_LETTER;
+if(exactLetter){
+ win.showInactive();
+ const fixture=path.join(folder,'Student Warning Letter.docx');
+ fs.copyFileSync(exactLetter,fixture);
+ await run(`api.importPaths(${JSON.stringify([fixture])},null).then(()=>refresh())`);
+ await run("select(assets.find(asset=>asset.name==='Student Warning Letter.docx').id);openPreview()");
+ assert.ok(await waitFor(()=>run("!!$('#preview-content .word-preview-frame:not([hidden])')")),'Student Warning Letter layout did not load');
+ const letterFrame=win.webContents.mainFrame.frames.find(frame=>frame.url==='asset://word-viewer/');
+ assert.ok(await letterFrame.executeJavaScript(`(()=>{
+  const pages=document.querySelector('.system-word-pages');
+  return pages?.textContent.includes('OFFICIAL WARNING REGARDING STUDENT CONDUCT')&&
+   [...pages.querySelectorAll('img')].some(image=>image.complete&&image.naturalWidth>0);
+ })()`),'Student Warning Letter should preserve the subject and artwork');
+ await wait(350);
+ const frameBounds=await run("$('.word-preview-frame').getBoundingClientRect().toJSON()");
+ const area={x:Math.ceil(frameBounds.x),y:Math.ceil(frameBounds.y),width:Math.floor(frameBounds.width),height:Math.floor(frameBounds.height)};
+ const artwork=await win.webContents.capturePage(area);
+ const pixels=artwork.toBitmap();
+ let peach=0,orange=0;
+ for(let i=0;i<pixels.length;i+=4){
+  const [blue,green,red]=pixels.subarray(i,i+3);
+  if(red>=230&&green>=205&&green<=237&&blue>=185&&blue<=224)peach++;
+  if(red>=165&&green>=50&&green<=142&&blue<50)orange++;
+ }
+ assert.ok(peach>pixels.length*.02&&orange>100,'Letter preview should visibly paint the original peach background and orange artwork');
+ fs.writeFileSync(path.join(folder,'Student Warning Letter preview.png'),(await win.webContents.capturePage()).toPNG());
+ console.log('STUDENT_WARNING_LETTER_PREVIEW_OK',folder);
+ await run('closePreview()');
+}
 await run("select(assets.find(asset=>asset.ext==='pdf').id);openPreview()");
-assert.ok(await waitFor(()=>win.webContents.mainFrame.framesInSubtree.some(frame=>frame.url.startsWith('chrome-extension://')&&frame.url.endsWith('/index.html'))),'Chromium PDF viewer did not load');
+assert.ok(await waitFor(()=>run("!!$('.pdfViewer .page canvas') && !!$('.pdfViewer .textLayer span')")),'PDF pages and text layer did not load');
+assert.equal(await run("$('.document-page-total').textContent"),'/ 2');
+await run(`(()=>{
+ const input=$('.document-page-number');input.value='2';input.dispatchEvent(new Event('change'));
+ document.dispatchEvent(new KeyboardEvent('keydown',{key:'f',ctrlKey:true}));
+ const find=$('.document-find input');find.value='Second PDF page';find.dispatchEvent(new Event('input'));
+})()`);
+assert.ok(await waitFor(()=>run("$('.document-find-count').textContent==='1 / 1'")),'Find in PDF did not locate the second page');
+await run('closePreview();openPreview()');
+assert.ok(await waitFor(()=>run("$('.document-page-number').value==='2'")),'PDF should reopen on the last page');
 const menus=[];
 const popup=Menu.prototype.popup;
 try{
@@ -143,6 +188,23 @@ try{
 }finally{Menu.prototype.popup=popup;}
 await run('closePreview()');
 console.log('WORD_AND_PDF_PAGE_PREVIEWS_AND_OPEN_WITH_OK');
+await run("select(assets.find(asset=>asset.ext==='txt').id);openPreview()");
+assert.ok(await waitFor(()=>run("$('.text-preview')?.textContent.endsWith('Last paragraph')")),'TXT preview did not load');
+await run(`(()=>{
+ document.dispatchEvent(new KeyboardEvent('keydown',{key:'f',ctrlKey:true}));
+ const find=$('.document-find input');find.value='Last paragraph';find.dispatchEvent(new Event('input'));
+})()`);
+assert.equal(await run("$('.document-find-count').textContent"),'1 / 1');
+assert.ok(await run("$('.text-reader-scroll').scrollTop>0"),'Find in TXT should reveal the match');
+await run(`(()=>{
+ const text=$('.text-preview');const range=document.createRange();range.setStart(text.firstChild,0);range.setEnd(text.firstChild,5);
+ const selection=getSelection();selection.removeAllRanges();selection.addRange(range);
+ return document.dispatchEvent(new KeyboardEvent('keydown',{key:'c',ctrlKey:true,cancelable:true}));
+})()`).then(result=>assert.ok(result,'Copy should preserve the document text selection'));
+await run('closePreview();openPreview()');
+assert.ok(await waitFor(()=>run("$('.text-reader-scroll').scrollTop>0")),'TXT should reopen at its last scroll position');
+await run('closePreview()');
+console.log('TXT_FIND_COPY_AND_POSITION_OK');
 const webp=await run(`(()=>{
  const canvas=document.createElement('canvas');
  canvas.width=32;canvas.height=24;

@@ -1,18 +1,51 @@
 function mountWordReader(asset){
- const element=el('div','document-viewer');
- element.tabIndex=0;
- element.setAttribute('role','region');
- element.setAttribute('aria-label',asset.name);
+ const reader=mountDocumentReader(asset);
+ const {element,stage}=reader;
+ const scroll=el('div','word-reader-scroll');
+ scroll.tabIndex=0;
+ scroll.setAttribute('role','region');
+ scroll.setAttribute('aria-label',asset.name);
  const article=el('article','document-reader word-reader','Reading document…');
- element.append(documentActions(asset),article);
+ scroll.append(article);
+ stage.append(scroll);
  const controller=new AbortController(),images=new Map();
- let worker,timer,frame,frameMessage,previewURL;
+ let worker,timer,frame,frameMessage,previewURL,cover,pdfReader,position,zoom=1,fitMode='page';
+ const send=(type,value)=>frame?.contentWindow?.postMessage({type,value},'*');
+ function scale(mode,factor){
+  fitMode=mode;
+  if(factor)zoom=Math.min(4,Math.max(.15,zoom*factor));
+  if(cover)cover.style.width=mode==='custom'?zoom*100+'%':'';
+  if(mode==='custom')article.style.fontSize=16*zoom+'px';
+  else article.style.fontSize='';
+  send('word-preview-scale',{mode,zoom});
+ }
+ reader.focusContent=()=>frame&&!frame.hidden?frame.focus():scroll.focus({preventScroll:true});
+ reader.zoomBy=factor=>scale('custom',factor);
+ reader.resetZoom=()=>scale('width');
+ const zoomControls=addDocumentZoom(reader,reader.resetZoom,()=>scale('page'));
+ addDocumentFind(reader,(query,again,backwards)=>{
+  if(frame&&!frame.hidden){
+   send('word-preview-find',{query,again,backwards});
+   return;
+  }
+  reader.findCount('');
+  if(!query)return;
+  const match=window.find(query,false,backwards,true,false,false,false);
+  reader.findCount(match?'':'No matches');
+ });
+ const findButton=reader.toolbar.lastElementChild;
+ const findPanel=stage.previousElementSibling;
  function stopWorker(){clearTimeout(timer);worker?.terminate();worker=null;}
  function removeFrame(){
   if(frameMessage)removeEventListener('message',frameMessage);
   frame?.remove();
  }
- function fail(message){stopWorker();removeFrame();article.textContent=message+' Use Open With… to view the original.';}
+ function hideCover(){
+  cover?.remove();
+  cover=null;
+  scroll.classList.remove('word-first-page');
+ }
+ function fail(message){stopWorker();removeFrame();hideCover();article.textContent=message+' Use Open With… to view the original.';}
  function renderPages(payload,fallback){
   frame=el('iframe','word-preview-frame');
   frame.title=asset.name;
@@ -26,15 +59,26 @@ function mountWordReader(asset){
    if(event.source!==frame.contentWindow||event.origin!=='null')return;
    if(event.data==='word-preview-ready'){
     clearTimeout(timer);
-    element.classList.add('paged-document-viewer');
-    article.remove();
+    const focused=scroll.contains(document.activeElement);
+    hideCover();
+    scroll.remove();
     frame.hidden=false;
+    if(focused)reader.focusContent();
+    if(reader.position?.kind==='word')send('word-preview-restore',reader.position);
+    else scale(fitMode);
+
    }else if(event.data==='word-preview-error')fallback();
-   else if(event.data==='word-preview-close')closePreview();
+   else if(event.data==='word-preview-close'){
+    if(!reader.closeFind())closePreview();
+   }else if(event.data==='word-preview-open-find')reader.find();
+   else if(event.data?.type==='word-preview-position'){
+    position={kind:'word',...event.data.value};
+    zoom=position.zoom;
+   }else if(event.data?.type==='word-preview-results')reader.findCount(event.data.value);
   };
   addEventListener('message',frameMessage);
   timer=setTimeout(fallback,20000);
-  element.append(frame);
+  stage.append(frame);
  }
  async function renderWordPages(files){
   const complex=Object.entries(files).some(([name,bytes])=>
@@ -53,6 +97,16 @@ function mountWordReader(asset){
    return;
   }
   article.textContent='Preparing Word page layout…';
+  cover=el('img','project-preview word-cover');
+  cover.hidden=true;
+  cover.alt='First page of '+asset.name;
+  cover.onload=()=>{
+   if(controller.signal.aborted||!cover)return;
+   cover.hidden=false;
+   scroll.classList.add('word-first-page');
+  };
+  scroll.append(cover);
+  cover.src='asset://thumb/'+asset.id;
   const preview=await requestDocumentPreview(asset.id,controller.signal).catch(()=>null);
   if(controller.signal.aborted)return;
   if(!preview){simplified();return;}
@@ -61,24 +115,24 @@ function mountWordReader(asset){
    return;
   }
   if(preview.kind==='image'){
-   const firstPage=el('img','project-preview');
-   firstPage.alt='First page of '+asset.name;
-   firstPage.onload=()=>{
-    if(controller.signal.aborted)return;
-    element.classList.add('word-first-page');
-    article.replaceWith(el('p','word-preview-status','First-page preview'),firstPage);
-   };
-   firstPage.onerror=()=>{if(!controller.signal.aborted)simplified();};
+   article.textContent='First-page preview. Use Open With… to view the full document.';
+   cover.onerror=simplified;
    previewURL=URL.createObjectURL(new Blob([preview.bytes],{type:'image/png'}));
-   firstPage.src=previewURL;
+   cover.src=previewURL;
    return;
   }
+
+  hideCover();
+  zoomControls.remove();
+  findButton.remove();
+  findPanel.remove();
   previewURL=URL.createObjectURL(new Blob([preview.bytes],{type:'application/pdf'}));
-  frame=el('iframe','document-pdf');
-  frame.title=asset.name;
-  frame.src=previewURL+'#view=Fit&pagemode=none';
-  element.classList.add('paged-document-viewer');
-  article.replaceWith(frame);
+  const pdfHost={...reader};
+  pdfReader=mountPdfReader(asset,previewURL,pdfHost);
+  reader.zoomBy=pdfReader.zoomBy;
+  reader.resetZoom=pdfReader.resetZoom;
+  reader.find=pdfReader.find;
+  reader.closeFind=pdfReader.closeFind;
 
  }
  function render(files){
@@ -153,6 +207,7 @@ function mountWordReader(asset){
    else for(const path of new Set(rels.filter(rel=>rel.type===type).map(rel=>rel.path)))output.append(section(path));
   }
   article.replaceChildren(output);
+  if(reader.position?.kind==='word-text')scroll.scrollTop=reader.position.top;
   if(!article.textContent.trim()&&!article.querySelector('img'))article.textContent='Open the original to view its embedded content.';
  }
  async function load(){
@@ -184,10 +239,14 @@ function mountWordReader(asset){
   worker.postMessage({bytes},[bytes]);
  }
  load().catch(()=>{if(!controller.signal.aborted)fail('Could not read the document.');});
- return {element,dispose(){
+ reader.dispose=()=>{
+  if(pdfReader)pdfReader.dispose();
+  else if(position)reader.savePosition(position);
+  else if(scroll.isConnected)reader.savePosition({kind:'word-text',top:scroll.scrollTop});
   controller.abort();stopWorker();removeFrame();
   if(previewURL)URL.revokeObjectURL(previewURL);
   for(const url of images.values())URL.revokeObjectURL(url);
   element.remove();
- }};
+ };
+ return reader;
 }

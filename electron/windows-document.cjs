@@ -3,14 +3,19 @@ const path = require('node:path');
 const os = require('node:os');
 const { pathToFileURL } = require('node:url');
 const { createHash } = require('node:crypto');
-const { createWriteStream } = require('node:fs');
+const { createReadStream, createWriteStream } = require('node:fs');
 const { pipeline } = require('node:stream/promises');
 const { Readable, Transform } = require('node:stream');
 const run = require('node:util').promisify(require('node:child_process').execFile);
 const { sharedWork } = require('./shared-work.cjs');
 const version = '26.8.3';
 const filename = 'LibreOffice_26.8.3_Win_x86-64.msi';
-const expected = '0e6918c273eabbdbbd800ee0dacbbf130a14c13c2e4cec861b06dd59e015bf94';
+const converterPackage = {
+  version,
+  filename,
+  sha256: '0e6918c273eabbdbbd800ee0dacbbf130a14c13c2e4cec861b06dd59e015bf94',
+  url: 'https://download.documentfoundation.org/libreoffice/stable/'+version+'/win/x86_64/'+filename
+};
 const install = sharedWork();
 
 async function findProgram(root) {
@@ -28,14 +33,22 @@ async function prepare(root, signal) {
   await fs.mkdir(root, { recursive: true });
   const stage = await fs.mkdtemp(path.join(root,'prepare-'));
   try {
-    const msi = path.join(stage, filename);
-    const response = await fetch('https://download.documentfoundation.org/libreoffice/stable/'+version+'/win/x86_64/'+filename, {signal: AbortSignal.any([signal, AbortSignal.timeout(600000)])});
-    if (!response.ok) throw Error('Converter download failed.');
-    const hash = createHash('sha256');
-    await pipeline(Readable.fromWeb(response.body),new Transform({transform(chunk,encoding,done){hash.update(chunk);done(null,chunk);}}),createWriteStream(msi),{signal});
-    if (hash.digest('hex')!==expected) throw Error('Converter verification failed.');
-    const image = path.join(stage,'image');
     const resources=path.resolve(__dirname,'../..');
+    const bundled=path.join(resources,'document-converter',filename);
+    let msi=bundled;
+    const hash=createHash('sha256');
+    if(await fs.stat(bundled).then(stat=>stat.isFile(),()=>false)){
+      for await(const bytes of createReadStream(bundled,{signal})) hash.update(bytes);
+    }else{
+      msi=path.join(stage,filename);
+      const response=await fetch(converterPackage.url,{signal:AbortSignal.any([signal,AbortSignal.timeout(600000)])});
+      if(!response.ok)throw Error('Converter download failed.');
+      await pipeline(Readable.fromWeb(response.body),new Transform({
+        transform(chunk,encoding,done){hash.update(chunk);done(null,chunk);}
+      }),createWriteStream(msi),{signal});
+    }
+    if(hash.digest('hex')!==converterPackage.sha256)throw Error('Converter verification failed.');
+    const image=path.join(stage,'image');
     const extractor=path.join(resources,'lessmsi','lessmsi.exe');
     await run(extractor,['x',msi,image+path.sep],{signal,timeout:300000,windowsHide:true,maxBuffer:16*1024*1024});
     const queue=[image];
@@ -81,8 +94,10 @@ async function runConversion(exe,args,signal){
 }
 
 async function convert(file, userData, format = 'docx', signal) {
+  signal?.throwIfAborted();
+  const bundled = path.resolve(__dirname,'../../document-converter',version);
   const root=path.join(userData,'Document Converter');
-  const exe=await install(root,innerSignal=>prepare(root,innerSignal),signal);
+  const exe=await findProgram(bundled) ?? await install(root,innerSignal=>prepare(root,innerSignal),signal);
   signal?.throwIfAborted();
   const dir = await fs.mkdtemp(path.join(os.tmpdir(),'canvas-document-'));
   try {
@@ -93,4 +108,4 @@ async function convert(file, userData, format = 'docx', signal) {
     return await fs.readFile(output,{signal});
   } finally { await fs.rm(dir,{recursive:true,force:true,maxRetries:3}); }
 }
-module.exports={convert};
+module.exports={convert,converterPackage};

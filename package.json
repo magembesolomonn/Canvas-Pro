@@ -1,6 +1,6 @@
 {
   "name": "canvas-pro",
-  "version": "1.1.26",
+  "version": "1.1.27",
   "private": true,
   "description": "A native Mac library and browser capture companion",
   "main": "electron/main.cjs",
@@ -65,6 +65,7 @@
     "esbuild": "^0.28.2",
     "fflate": "^0.8.3",
     "linkedom": "^0.18.15",
+    "pdfjs-dist": "6.5.438",
     "three": "^0.187.0",
     "web-ifc": "^0.0.78"
   },

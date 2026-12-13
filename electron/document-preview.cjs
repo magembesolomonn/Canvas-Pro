@@ -3,6 +3,7 @@ const path = require('node:path');
 const run = require('node:util').promisify(require('node:child_process').execFile);
 const { fileResponse } = require('./file-response.cjs');
 const { sharedWork } = require('./shared-work.cjs');
+const { createWordPreviewCache } = require('./word-preview-cache.cjs');
 
 const viewerFiles = {
   '/': ['src/word-preview.html', 'text/html'],
@@ -20,6 +21,11 @@ async function wordViewerResource(pathname) {
   });
 }
 
+async function documentRevision(file) {
+  const { dev, ino, size, mtimeNs, ctimeNs } = await fs.stat(file, { bigint: true });
+  return `${dev}:${ino}:${size}:${mtimeNs}:${ctimeNs}`;
+}
+
 function createDocumentPreview({
   thumbnail, userData, platform = process.platform,
   nativePreview = (...args) => require('./mac-word-preview.cjs').renderMacWordPreview(...args),
@@ -27,6 +33,21 @@ function createDocumentPreview({
 }) {
   const previews = sharedWork();
   const requests = new Map();
+  const wordPdfs = new Map();
+  const wordPreviewCache = createWordPreviewCache();
+  const wordPdfLimit = 64 * 1024 * 1024;
+  let wordPdfBytes = 0;
+
+  function rememberWordPdf(key, bytes) {
+    wordPdfs.set(key, bytes);
+    wordPdfBytes += bytes.byteLength;
+    while (wordPdfBytes > wordPdfLimit || wordPdfs.size > 64) {
+      const oldest = wordPdfs.keys().next().value;
+      wordPdfBytes -= wordPdfs.get(oldest).byteLength;
+      wordPdfs.delete(oldest);
+    }
+  }
+
   const service = {
     async pdf(library, id, request) {
       const { ext } = library.asset(id);
@@ -42,11 +63,27 @@ function createDocumentPreview({
       response.headers.set('Content-Type', 'application/pdf');
       return response;
     },
-    preview(library, id, signal) {
+    async preview(library, id, signal) {
       const { ext, size } = library.asset(id);
       if (size > 100 * 1024 * 1024 || library.deleting.has(id)) return null;
       const file = library.file(id);
-      return previews(file, async lifetime => {
+      let revision = null;
+      if (platform === 'win32' && ext === 'docx') {
+        signal?.throwIfAborted();
+        revision = await documentRevision(file);
+        signal?.throwIfAborted();
+        if (library.deleting.has(id)) return null;
+      }
+      const key = revision === null ? file : JSON.stringify([file, revision]);
+      if (revision !== null) {
+        const cached = wordPdfs.get(key);
+        if (cached) {
+          wordPdfs.delete(key);
+          wordPdfs.set(key, cached);
+          return { kind: 'pdf', bytes: cached };
+        }
+      }
+      return previews(key, async lifetime => {
         if (platform === 'win32' && ['xls','ppt'].includes(ext)) {
           return { kind: 'pdf', bytes: await convert(file, userData, 'pdf', lifetime) };
         }
@@ -64,12 +101,36 @@ function createDocumentPreview({
           lifetime.throwIfAborted();
           if (document?.html) return { kind: 'system', document };
         }
+        if (platform === 'win32') {
+          try {
+            const cached = await wordPreviewCache.read(library, id, key, lifetime);
+            lifetime.throwIfAborted();
+            if (library.deleting.has(id)) return null;
+            if (cached) {
+              if (await documentRevision(file) !== revision) return null;
+              lifetime.throwIfAborted();
+              if (library.deleting.has(id)) return null;
+              rememberWordPdf(key, cached);
+              return { kind: 'pdf', bytes: cached };
+            }
+            const bytes = await convert(file, userData, 'pdf', lifetime);
+            const isCurrent = async () => await documentRevision(file) === revision;
+            const unchanged = await isCurrent();
+            lifetime.throwIfAborted();
+            if (!unchanged || library.deleting.has(id)) return null;
+            await wordPreviewCache.write(library, id, key, bytes, lifetime, isCurrent);
+            lifetime.throwIfAborted();
+            if (library.deleting.has(id)) return null;
+            rememberWordPdf(key, bytes);
+            return { kind: 'pdf', bytes };
+          } catch {
+            lifetime.throwIfAborted();
+          }
+        }
         const image = await thumbnail(library, id);
         lifetime.throwIfAborted();
         if (image) return { kind: 'image', bytes: await fs.readFile(image, { signal: lifetime }) };
-        if (platform !== 'win32') return null;
-        const bytes = await convert(file, userData, 'pdf', lifetime);
-        return { kind: 'pdf', bytes };
+        return null;
       }, signal);
     },
     async request(library, id, token) {
@@ -84,7 +145,8 @@ function createDocumentPreview({
     },
     cancel(token) {
       requests.get(token)?.abort();
-    }
+    },
+    drainCacheWrites: wordPreviewCache.drain
   };
   return service;
 }

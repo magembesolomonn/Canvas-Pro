@@ -1,3 +1,5 @@
+param([switch]$BundleDocumentConverter = $true)
+
 $ErrorActionPreference = 'Stop'
 Set-Location (Join-Path $PSScriptRoot '../..')
 $root = (Get-Location).Path
@@ -32,6 +34,42 @@ $extractorArchive = Join-Path $build 'lessmsi.zip'
 curl.exe --fail --location --retry 3 --output $extractorArchive 'https://github.com/activescott/lessmsi/releases/download/v2.12.10/lessmsi-v2.12.10.zip'
 if ($LASTEXITCODE -or (Get-FileHash $extractorArchive).Hash -ne 'b4848a10ddd66ef34310d1266b69a4cc96b77aba7c35297c490a34ea52b17016') { throw 'MSI extractor verification failed.' }
 Expand-Archive $extractorArchive "$runtime/resources/lessmsi"
+if ($BundleDocumentConverter) {
+  $package = node -p "JSON.stringify(require('./electron/windows-document.cjs').converterPackage)" | ConvertFrom-Json
+  if ($LASTEXITCODE) { throw 'Could not load the document converter package information.' }
+  $destination = New-Item -ItemType Directory "$runtime/resources/document-converter"
+  $converter = Join-Path $build $package.filename
+  if (!(Test-Path $converter)) {
+    $partial = "$converter.part"
+    curl.exe --fail --location --retry 3 --output $partial $package.url
+    if ($LASTEXITCODE) { throw 'Document converter download failed.' }
+    if ((Get-FileHash $partial -Algorithm SHA256).Hash -ne $package.sha256) { throw 'Document converter checksum failed.' }
+    Move-Item $partial $converter
+  }
+  if ((Get-FileHash $converter -Algorithm SHA256).Hash -ne $package.sha256) { throw 'Document converter checksum failed.' }
+  $image = Join-Path $env:TEMP ('canvas-converter-image-' + [guid]::NewGuid().ToString('N'))
+  New-Item -ItemType Directory $image | Out-Null
+  try {
+    $extractor = Join-Path $runtime 'resources/lessmsi/lessmsi.exe'
+    & $extractor x $converter ($image + [IO.Path]::DirectorySeparatorChar)
+    if ($LASTEXITCODE) { throw 'Document converter extraction failed.' }
+    $entry = @(Get-ChildItem -LiteralPath $image -Recurse -Filter 'soffice.com' -File |
+      Where-Object { $_.Directory.Name -eq 'program' })
+    if ($entry.Count -ne 1) { throw 'Expected one extracted document converter program.' }
+    $bundled = Join-Path $destination.FullName $package.version
+    Copy-Item -LiteralPath $entry[0].Directory.Parent.FullName -Destination $bundled -Recurse
+    if (!(Test-Path -LiteralPath (Join-Path $bundled 'program/soffice.com') -PathType Leaf)) {
+      throw 'The extracted document converter is missing from the installer.'
+    }
+  } finally {
+    Remove-Item -LiteralPath $image -Recurse -Force
+  }
+  @(
+    'LibreOffice is provided by The Document Foundation.'
+    'Licenses: https://www.libreoffice.org/licenses/'
+    'Corresponding source archives: https://www.libreoffice.org/download-other/'
+  ) | Set-Content -Encoding ascii (Join-Path $destination 'LibreOffice.txt')
+}
 $hostSource = Join-Path $PSScriptRoot 'CanvasHost.cs'
 node scripts/windows/bundle-text-model.cjs (Join-Path $runtime resources)
 if ($LASTEXITCODE) { throw 'Could not bundle the verified offline text model.' }

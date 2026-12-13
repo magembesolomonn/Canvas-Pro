@@ -10,6 +10,7 @@ const {LibraryLocation}=require('./library-location.cjs');
 const { MediaCache } = require('./media-cache.cjs');
 const { fileResponse } = require('./file-response.cjs');
 const { createDocumentPreview, wordViewerResource } = require('./document-preview.cjs');
+const { readTextPreview } = require('./text-preview.cjs');
 const { clipboardData } = require('./clipboard-data.cjs');
 const crypto=require('node:crypto');
 const {CanvasStore,normalize:normalizeCanvasItem}=require('./canvas-store.cjs');
@@ -980,7 +981,7 @@ app.whenReady().then(async () => {
     if(workbench.backingUp)throw Error('Wait for the library backup to finish.');
     const count=records.length;const answer=await dialog.showMessageBox(win,{type:'warning',message:empty?'Empty Trash?':`Delete ${count===1?'this file':count+' files'} permanently?`,detail:`This permanently removes ${count===1?'the file and its originals':count+' files and their originals'}, thumbnails, cover artwork, waveforms and cached previews from Canvas Pro’s library. It cannot be undone. Source files outside the library are not removed.`,buttons:['Cancel',empty?'Empty Trash':'Delete Permanently'],defaultId:0,cancelId:0,noLink:true});if(answer.response!==1)return {deleted:0,cancelled:true};
     try{const result=await library.permanentDelete(records.map(a=>a.id),{beforeRemove:async deleting=>{
-      await Promise.all([mediaCache.cancelAndDrain(deleting),bookmarks.cancelAndDrain(deleting)]);const set=new Set(deleting);for(let i=thumbnailQueue.length-1;i>=0;i--)if(set.has(thumbnailQueue[i].id)){const [job]=thumbnailQueue.splice(i,1);job.resolve(null);}
+      await Promise.all([mediaCache.cancelAndDrain(deleting),bookmarks.cancelAndDrain(deleting),documents.drainCacheWrites(library)]);const set=new Set(deleting);for(let i=thumbnailQueue.length-1;i>=0;i--)if(set.has(thumbnailQueue[i].id)){const [job]=thumbnailQueue.splice(i,1);job.resolve(null);}
       await Promise.allSettled(deleting.map(id=>Promise.all([thumbPending.get(id),thumbPending.get(id+':preview'),thumbPending.get(id+':browser'),...[...previewSizes].map(size=>thumbPending.get(id+':detail-'+size))].filter(Boolean))).filter(Boolean));
     }});for(const id of result.ids){thumbnailMisses.delete(id);thumbnailMisses.delete(id+':preview');for(const size of previewSizes)thumbnailMisses.delete(id+':detail-'+size);}try{await win.webContents.session.clearCache();}catch(e){console.error('Preview cache cleanup:',e.message);}notifyLibraryChanged();return result;}finally{mediaCache.unblock(records.map(a=>a.id));notifyLibraryChanged();}
   }
@@ -1096,7 +1097,14 @@ app.whenReady().then(async () => {
   ipcMain.handle('rename-tag',(event,oldName,newName)=>{trusted(event);const name=String(oldName||'').trim();if(!name)throw new Error('Tag not found.');const ids=tagAssetIds(name);if(!ids.length)throw new Error('Tag not found.');workbench.change(ids,()=>library.renameTag(name,String(newName||'').trim()),'Rename tag');return {renamed:ids.length};});
   ipcMain.handle('delete-tag',async(event,name)=>{trusted(event);const tag=String(name||'').trim();const ids=tagAssetIds(tag);if(!ids.length)throw new Error('Tag not found.');const answer=await dialog.showMessageBox(win,{type:'question',message:'Remove “'+tag+'”?',detail:'The tag will be removed from '+ids.length+' '+(ids.length===1?'file':'files')+'. The files stay in your library.',buttons:['Cancel','Remove Tag'],defaultId:0,cancelId:0});if(answer.response!==1)return {cancelled:true};workbench.change(ids,()=>library.removeTag(tag),'Remove tag');return {removed:ids.length};});
   ipcMain.handle('bulk-update',(event,ids,operation)=>{trusted(event);return workbench.change(ids,()=>library.updateMany(ids,operation),'Edit selection');});
-  ipcMain.handle('read-text',async(event,id)=>{trusted(event);const a=library.asset(id);if(!['md','txt','json','csv','css','js','ts','log','xml'].includes(a.ext)||a.size>2*1024*1024)throw new Error('Text preview is unavailable for this file.');return fs.promises.readFile(library.file(id),'utf8');});
+  ipcMain.handle('read-text',(event,id)=>{
+    trusted(event);
+    const owner=library;
+    const asset=owner.asset(id);
+    if(!['md','txt','json','csv','css','js','ts','log','xml'].includes(asset.ext))
+      throw new Error('Text preview is unavailable for this file.');
+    return readTextPreview(owner.file(id));
+  });
   function registerBrowserConnection(){
     const testHome=testMode?process.env.CANVAS_TEST_BROWSER_HOME:null;
     if(process.platform!=='darwin'||process.env.CANVAS_PROTOTYPE||(testMode&&!testHome))return null;

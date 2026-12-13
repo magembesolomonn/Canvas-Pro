@@ -11,8 +11,23 @@ function trackPlayerContrast(video, regions, visible = () => true) {
   const events = new AbortController();
   let timer, unavailable = false;
 
+  function setPalette(state, palette, immediate) {
+    if (state.current !== palette && (immediate || state.current === null || state.pending === palette)) {
+      state.element.classList.toggle('dark-player-ink', palette === 'dark');
+      state.element.classList.toggle('mixed-player-ink', palette === 'mixed');
+      state.current = palette;
+    }
+    state.pending = palette;
+  }
+
   function sample(immediate = false) {
-    if (unavailable || document.hidden || !visible() || video.readyState < 2) return;
+    if (document.hidden || !visible()) return;
+    const fullscreen = document.fullscreenElement?.contains(video);
+    const fallback = !fullscreen && document.body.classList.contains('light-mode') ? 'dark' : 'light';
+    if (unavailable || video.readyState < 2) {
+      for (const state of states) setPalette(state, fallback, immediate);
+      return;
+    }
     const box = video.getBoundingClientRect();
     const scale = Math.min(box.width / video.videoWidth, box.height / video.videoHeight);
     if (!(scale > 0)) return;
@@ -27,7 +42,8 @@ function trackPlayerContrast(video, regions, visible = () => true) {
       const w = Math.min(bounds.right, left + width) - x;
       const h = Math.min(bounds.bottom, top + height) - y;
       if (!bounds.width || !bounds.height) continue;
-      samples.push({ state, x, y, w, h });
+      const coverage = fullscreen ? Math.max(0, w) * Math.max(0, h) / (bounds.width * bounds.height) : 1;
+      samples.push({ state, x, y, w, h, coverage });
     }
     try {
       const drawn = samples.filter(({ w, h }) => w > 0 && h > 0);
@@ -39,9 +55,9 @@ function trackPlayerContrast(video, regions, visible = () => true) {
       const pixels = drawn.length ? context.getImageData(0, 0, canvas.width, rows * drawn.length).data : null;
       const stride = canvas.width * rows * 4;
       for (const entry of samples) {
-        const { state } = entry;
+        const { state, coverage } = entry;
         const index = drawn.indexOf(entry);
-        let palette = document.body.classList.contains('light-mode') ? 'dark' : 'light';
+        let palette = fallback;
         if (index >= 0) {
           let brightness = 0, bright = 0, dark = 0;
           for (let i = index * stride; i < (index + 1) * stride; i += 4) {
@@ -52,18 +68,16 @@ function trackPlayerContrast(video, regions, visible = () => true) {
           }
           const count = stride / 4;
           const threshold = immediate ? 140 : state.current === 'dark' ? 120 : state.current === 'light' ? 160 : 140;
-          palette = bright > count / 5 && dark > count / 5 ? 'mixed' : brightness / count >= threshold ? 'dark' : 'light';
+          const brightShare = coverage * bright / count;
+          const darkShare = 1 - coverage + coverage * dark / count;
+          palette = brightShare > .2 && darkShare > .2 ? 'mixed' : brightness / count * coverage >= threshold ? 'dark' : 'light';
         }
-        if (state.current !== palette && (immediate || state.current === null || state.pending === palette)) {
-          state.element.classList.toggle('dark-player-ink', palette === 'dark');
-          state.element.classList.toggle('mixed-player-ink', palette === 'mixed');
-          state.current = palette;
-        }
-        state.pending = palette;
+        setPalette(state, palette, immediate);
       }
     } catch {
       unavailable = true;
       clearInterval(timer);
+      for (const state of states) setPalette(state, fallback, immediate);
     }
   }
 
@@ -79,6 +93,7 @@ function trackPlayerContrast(video, regions, visible = () => true) {
     video.addEventListener(name, update, options);
   }
   document.addEventListener('visibilitychange', update, options);
+  document.addEventListener('fullscreenchange', update, options);
   window.addEventListener('resize', update, options);
   const player = video.parentElement;
   player.addEventListener('pointerenter', update, options);

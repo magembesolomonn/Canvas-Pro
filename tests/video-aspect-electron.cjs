@@ -1,5 +1,6 @@
 process.env.ASSET_TEST_MODE='1';process.env.AGAGWU_DATA_DIR='/private/tmp/canvas-video-ratios-'+Date.now();
-const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict'),{app}=require('electron');require('../electron/main.cjs');const wait=ms=>new Promise(r=>setTimeout(r,ms));
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict'),{app}=require('electron');require(process.env.ASSET_LIBRARY_MAIN||'../electron/main.cjs');const wait=ms=>new Promise(r=>setTimeout(r,ms));
+const { once } = require('node:events');
 const luma = value => ((value / 255 + .055) / 1.055) ** 2.4;
 const transparent = 'rgba(0, 0, 0, 0)';
 const darkInk = 'rgb(36, 36, 36)';
@@ -60,9 +61,49 @@ async function verifyControlsOverWhite(win, run) {
  await run(`document.body.classList.toggle('light-mode', ${originalTheme})`);
 }
 
+async function verifyFullscreenControls(win, run) {
+ const originalTheme = await run("document.body.classList.contains('light-mode')");
+ async function until(check, message) {
+  for(let i=0;i<150;i++){
+   if(await run(check))return;
+   await wait(30);
+  }
+  assert.fail(message);
+ }
+ try {
+  await run("document.body.classList.add('light-mode'); previewPlayer.media.pause()");
+  await verifyFlatControls(run,'#preview .player-controls',darkInk);
+  const entered = once(win,'enter-full-screen',{signal:AbortSignal.timeout(7000)});
+  await win.webContents.executeJavaScript("$('#preview [aria-label=\"Full screen\"]').click()",true);
+  await entered;
+  await until(`(()=>{
+   const player=document.fullscreenElement;
+   const video=player?.querySelector('video');
+   if(!video)return false;
+   const box=video.getBoundingClientRect();
+   const videoHeight=Math.min(box.height,box.width*video.videoHeight/video.videoWidth);
+   const bottom=box.top+(box.height+videoHeight)/2;
+   return [...player.querySelectorAll('.player-button,.seek')].every(control=>control.getBoundingClientRect().top>bottom);
+  })()`,'The wide video should place its fullscreen controls over the black letterbox');
+  await until(`getComputedStyle($('.media-player:fullscreen .player-button')).color===${JSON.stringify(videoInk)}`,'Fullscreen controls should use light ink on the black letterbox');
+  await verifyFlatControls(run,'.media-player:fullscreen .player-controls',videoInk);
+  const track = await run("getComputedStyle($('.media-player:fullscreen .seek')).backgroundImage");
+  assert.match(track,/rgb\(113, 109, 104\)/);
+  assert.equal(await run("getComputedStyle(document.fullscreenElement).backgroundColor"),'rgb(0, 0, 0)');
+  assert.ok(await run("!!$('.media-player:fullscreen [aria-label=\"Exit full screen\"]')"));
+  const exited = once(win,'leave-full-screen',{signal:AbortSignal.timeout(7000)});
+  await win.webContents.executeJavaScript("$('#preview [aria-label=\"Exit full screen\"]').click()",true);
+  await exited;
+  await until(`!document.fullscreenElement && getComputedStyle($('#preview .player-button')).color===${JSON.stringify(darkInk)}`,'Exiting fullscreen should restore contrast over the white video');
+  await verifyFlatControls(run,'#preview .player-controls',darkInk);
+ }finally{
+  await run(`if(document.fullscreenElement)void document.exitFullscreen(); document.body.classList.toggle('light-mode', ${originalTheme})`);
+ }
+}
+
 (async()=>{await app.whenReady();const win=global.assetTestWindow;if(win.webContents.isLoading())await new Promise(r=>win.webContents.once('did-finish-load',r));win.webContents.setBackgroundThrottling(false);const run=s=>win.webContents.executeJavaScript(s);win.setSize(960,640);
 await run("$('#toast').style.display='none'");
-for(const [width,height]of [[320,180],[180,320],[240,240],[100,480]]){const bytes=await run(`(async()=>{const c=document.createElement('canvas');c.width=${width};c.height=${height};const stream=c.captureStream(10),rec=new MediaRecorder(stream,{mimeType:'video/webm;codecs=vp8'}),chunks=[];rec.ondataavailable=e=>chunks.push(e.data);const done=new Promise(r=>rec.onstop=r);rec.start();const ctx=c.getContext('2d');for(let i=0;i<5;i++){ctx.fillStyle=${width===320||width===100}? '#fff' : ${width===180}? '#232323' : i%2?'#d85':'#58d';ctx.fillRect(0,0,c.width,c.height);if(c.width===240){ctx.fillStyle="#000";ctx.fillRect(0,0,120,c.height);ctx.fillStyle="#fff";ctx.fillRect(120,0,120,c.height);}await new Promise(r=>setTimeout(r,110));}rec.stop();await done;stream.getTracks().forEach(t=>t.stop());return Array.from(new Uint8Array(await new Blob(chunks).arrayBuffer()));})()`);const file=path.join(process.env.AGAGWU_DATA_DIR,`${width}-${height}.webm`);fs.writeFileSync(file,Buffer.from(bytes));const result=await run(`api.importPaths([${JSON.stringify(file)}],null)`);await run(`refresh().then(()=>{select('${result.ids[0]}');openPreview();})`);for(let i=0;i<200;i++){if(await run("document.querySelector('#preview video')?.readyState>=2"))break;await wait(30);}await wait(100);const sizes=await run(`(()=>{const v=document.querySelector('#preview video'),r=v.closest('.media-player').getBoundingClientRect(),s=v.parentElement.getBoundingClientRect();return {native:v.videoWidth/v.videoHeight,root:r.width/r.height,stage:s.width/s.height};})()`);assert.ok(Math.abs(sizes.native-width/height)<.01,JSON.stringify({width,height,...sizes}));assert.ok(width===100?sizes.root>sizes.stage:Math.abs(sizes.root-width/height)<.01,JSON.stringify(sizes));assert.ok(Math.abs(sizes.stage-width/height)<.01,JSON.stringify(sizes));const controls=await run(`(()=>{const p=document.querySelector('#preview .media-player'),c=p.querySelector('.player-controls'),a=p.getBoundingClientRect(),b=c.getBoundingClientRect(),s=getComputedStyle(c);return {delta:Math.abs(a.x+a.width/2-b.x-b.width/2),background:s.backgroundImage,blur:s.backdropFilter,radius:s.borderRadius,reduced:document.body.classList.contains('reduced-transparency'),parent:{x:a.x,w:a.width},controls:{x:b.x,w:b.width},transform:s.transform,left:s.left};})()`);assert.ok(controls.delta<1,JSON.stringify(controls));assert.equal(controls.radius,'0px');assert.equal(controls.background,'none',JSON.stringify(controls));assert.equal(controls.blur,'none',JSON.stringify(controls));const clipped=await run(`(()=>{const bar=document.querySelector('#preview .player-controls'),bounds=bar.getBoundingClientRect();return [...bar.querySelectorAll('button,input')].filter(control=>{if(!control.offsetWidth)return false;const box=control.getBoundingClientRect();return box.left<bounds.left-1||box.right>bounds.right+1;}).map(control=>control.getAttribute('aria-label'));})()`);assert.deepEqual(clipped,[]);
+for(const [width,height]of [[320,180],[640,160],[180,320],[240,240],[100,480]]){const bytes=await run(`(async()=>{const c=document.createElement('canvas');c.width=${width};c.height=${height};const stream=c.captureStream(10),rec=new MediaRecorder(stream,{mimeType:'video/webm;codecs=vp8'}),chunks=[];rec.ondataavailable=e=>chunks.push(e.data);const done=new Promise(r=>rec.onstop=r);rec.start();const ctx=c.getContext('2d');for(let i=0;i<5;i++){ctx.fillStyle=${width===320||width===640||width===100}? '#fff' : ${width===180}? '#232323' : i%2?'#d85':'#58d';ctx.fillRect(0,0,c.width,c.height);if(c.width===240){ctx.fillStyle="#000";ctx.fillRect(0,0,120,c.height);ctx.fillStyle="#fff";ctx.fillRect(120,0,120,c.height);}await new Promise(r=>setTimeout(r,110));}rec.stop();await done;stream.getTracks().forEach(t=>t.stop());return Array.from(new Uint8Array(await new Blob(chunks).arrayBuffer()));})()`);const file=path.join(process.env.AGAGWU_DATA_DIR,`${width}-${height}.webm`);fs.writeFileSync(file,Buffer.from(bytes));const result=await run(`api.importPaths([${JSON.stringify(file)}],null)`);await run(`refresh().then(()=>{select('${result.ids[0]}');openPreview();})`);for(let i=0;i<200;i++){if(await run("document.querySelector('#preview video')?.readyState>=2"))break;await wait(30);}await wait(100);const sizes=await run(`(()=>{const v=document.querySelector('#preview video'),r=v.closest('.media-player').getBoundingClientRect(),s=v.parentElement.getBoundingClientRect();return {native:v.videoWidth/v.videoHeight,root:r.width/r.height,stage:s.width/s.height};})()`);assert.ok(Math.abs(sizes.native-width/height)<.01,JSON.stringify({width,height,...sizes}));assert.ok(width===100?sizes.root>sizes.stage:Math.abs(sizes.root-width/height)<.01,JSON.stringify(sizes));assert.ok(Math.abs(sizes.stage-width/height)<.01,JSON.stringify(sizes));const controls=await run(`(()=>{const p=document.querySelector('#preview .media-player'),c=p.querySelector('.player-controls'),a=p.getBoundingClientRect(),b=c.getBoundingClientRect(),s=getComputedStyle(c);return {delta:Math.abs(a.x+a.width/2-b.x-b.width/2),background:s.backgroundImage,blur:s.backdropFilter,radius:s.borderRadius,reduced:document.body.classList.contains('reduced-transparency'),parent:{x:a.x,w:a.width},controls:{x:b.x,w:b.width},transform:s.transform,left:s.left};})()`);assert.ok(controls.delta<1,JSON.stringify(controls));assert.equal(controls.radius,'0px');assert.equal(controls.background,'none',JSON.stringify(controls));assert.equal(controls.blur,'none',JSON.stringify(controls));const clipped=await run(`(()=>{const bar=document.querySelector('#preview .player-controls'),bounds=bar.getBoundingClientRect();return [...bar.querySelectorAll('button,input')].filter(control=>{if(!control.offsetWidth)return false;const box=control.getBoundingClientRect();return box.left<bounds.left-1||box.right>bounds.right+1;}).map(control=>control.getAttribute('aria-label'));})()`);assert.deepEqual(clipped,[]);
  const playerBar=await run(`(()=>{
   const bar=$('#preview .player-controls');
   return {
@@ -116,6 +157,10 @@ for(const [width,height]of [[320,180],[180,320],[240,240],[100,480]]){const byte
   assert.ok((luma(Math.max(played,unplayed))+.05)/(luma(Math.min(played,unplayed))+.05)>=3, JSON.stringify({width,played,unplayed,strip}));
   if(width===320)assert.ok(played < 64, `White-frame played progress (${played})`);
   console.log('VIDEO_TIMELINE_SEEK_OK');
+ }
+ if(width===640){
+  await verifyFullscreenControls(win,run);
+  console.log('VIDEO_FULLSCREEN_LETTERBOX_CONTRAST_OK');
  }
  if(width===240){
   const contrast=await run(`(()=>{

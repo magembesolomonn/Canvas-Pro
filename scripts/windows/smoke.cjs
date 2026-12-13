@@ -8,23 +8,56 @@ const exe=path.join(install,'Canvas Pro.exe');
 const binary=fs.readFileSync(exe);
 assert.equal(binary.readUInt16LE(binary.readUInt32LE(0x3c)+4),0x8664,'Expected an AMD64 executable');
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+const letterPath=process.env.CANVAS_TEST_STUDENT_WARNING_LETTER||process.env.CANVAS_WORD_LAYOUT_FIXTURE;
+const letterName='Student Warning Letter.docx';
+const videoName='Fullscreen contrast.webm';
+const textName='Document reader UTF-16.txt';
+
 function pdfFixture(){
- const ink='0.86 0 0.72 rg\n48 48 504 696 re f\n';
+ const first='0.86 0 0.72 rg\n48 48 504 696 re f\n';
+ const second='BT /F1 24 Tf 48 700 Td (Second PDF page) Tj ET\n';
+ const stream=content=>'<< /Length '+content.length+' >>\nstream\n'+content+'endstream';
  const objects=[
   '<< /Type /Catalog /Pages 2 0 R >>',
-  '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+  '<< /Type /Pages /Kids [3 0 R 5 0 R] /Count 2 >>',
   '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 792] /Resources << >> /Contents 4 0 R >>',
-  '<< /Length '+ink.length+' >>\nstream\n'+ink+'endstream'
+  stream(first),
+  '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 792] /Resources << /Font << /F1 7 0 R >> >> /Contents 6 0 R >>',
+  stream(second),
+  '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'
  ];
  let source='%PDF-1.4\n',offsets=[];
  for(const [index,object] of objects.entries()){
   offsets.push(source.length);
   source+=(index+1)+' 0 obj\n'+object+'\nendobj\n';
  }
- const xref=source.length;
- source+='xref\n0 5\n0000000000 65535 f \n';
+ const xref=source.length,size=objects.length+1;
+ source+='xref\n0 '+size+'\n0000000000 65535 f \n';
  for(const offset of offsets)source+=String(offset).padStart(10,'0')+' 00000 n \n';
- return source+'trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n'+xref+'\n%%EOF\n';
+ return source+'trailer\n<< /Size '+size+' /Root 1 0 R >>\nstartxref\n'+xref+'\n%%EOF\n';
+}
+
+async function createWideVideo(evaluate,file){
+ const bytes=await evaluate(`(async()=>{
+  const canvas=document.createElement('canvas');
+  canvas.width=640;canvas.height=120;
+  const stream=canvas.captureStream(10),chunks=[];
+  const recorder=new MediaRecorder(stream,{mimeType:'video/webm;codecs=vp8'});
+  recorder.ondataavailable=event=>chunks.push(event.data);
+  const stopped=new Promise(resolve=>recorder.onstop=resolve);
+  recorder.start();
+  const context=canvas.getContext('2d');
+  context.fillStyle='#fff';
+  for(let i=0;i<5;i++){
+   context.fillRect(0,0,canvas.width,canvas.height);
+   await new Promise(resolve=>setTimeout(resolve,120));
+  }
+  recorder.stop();
+  await stopped;
+  stream.getTracks().forEach(track=>track.stop());
+  return Array.from(new Uint8Array(await new Blob(chunks).arrayBuffer()));
+ })()`);
+ fs.writeFileSync(file,Buffer.from(bytes));
 }
 
 let nextProbe=0,webImageFixture;
@@ -216,13 +249,53 @@ async function exercise(testMode){
    function message(event){const data=JSON.parse(event.data);if(data.id!==id)return;ws.removeEventListener('message',message);if(data.result?.exceptionDetails||data.error)fail(Error(JSON.stringify(data)));else ok(data.result);}
    ws.addEventListener('message',message);ws.send(JSON.stringify({id,method,params}));
   });
-  const evaluate=async expression=>(await command('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true})).result.value;
-  async function until(expression, description) {
-   for(let i=0;i<120;i++) {
+  const evaluate=async(expression,userGesture=false)=>(await command('Runtime.evaluate',{expression,userGesture,awaitPromise:true,returnByValue:true})).result.value;
+  async function until(expression, description, timeout=30000) {
+   const deadline=Date.now()+timeout;
+   while(Date.now()<deadline) {
     if(await evaluate(expression))return;
     await wait(250);
    }
    throw Error('Timed out waiting for '+description+' at '+await evaluate('location.href'));
+  }
+  const openFixture=name=>evaluate(`select(assets.find(asset=>asset.name===${JSON.stringify(name)}).id);openPreview();true`);
+  const findText=query=>evaluate(`(()=>{
+   previewPlayer.find();
+   const field=$('.document-find input');
+   field.value=${JSON.stringify(query)};
+   field.dispatchEvent(new Event('input'));
+  })()`);
+  async function pageColors(selector){
+   const {data}=await command('Page.captureScreenshot',{format:'png'});
+   return evaluate(`(async()=>{
+    const element=document.querySelector(${JSON.stringify(selector)});
+    if(!element)return {pink:0,peach:0,orange:0};
+    const area=element.getBoundingClientRect();
+    const screenshot=new Image();
+    screenshot.src='data:image/png;base64,${data}';
+    await screenshot.decode();
+    const canvas=document.createElement('canvas');
+    canvas.width=canvas.height=100;
+    const context=canvas.getContext('2d');
+    const ratio=screenshot.width/innerWidth;
+    context.drawImage(screenshot,area.x*ratio,area.y*ratio,area.width*ratio,area.height*ratio,0,0,100,100);
+    const pixels=context.getImageData(0,0,100,100).data;
+    const colors={pink:0,peach:0,orange:0};
+    for(let p=0;p<pixels.length;p+=4){
+     const red=pixels[p],green=pixels[p+1],blue=pixels[p+2];
+     if(red>160&&green<35&&blue>120)colors.pink++;
+     if(red>=230&&green>=205&&green<=238&&blue>=185&&blue<=224)colors.peach++;
+     if(red>=165&&green>=50&&green<=145&&blue<55)colors.orange++;
+    }
+    return colors;
+   })()`);
+  }
+  async function waitForColors(selector,check,description){
+   for(let i=0;i<40;i++){
+    if(check(await pageColors(selector)))return;
+    await wait(250);
+   }
+   assert.fail(description);
   }
   await until("document.readyState==='complete' && typeof refresh==='function' && !!window.library",'library UI');
   if(!testMode && process.env.CANVAS_HELIUM_EXE)await require('./test-helium.cjs').verifyHelium(install);
@@ -258,6 +331,11 @@ async function exercise(testMode){
    const word=path.join(profile,'Word preview.docx');
    const pdf=path.join(profile,'PDF preview.pdf');
    const openWith=path.join(profile,'Canvas Open With fixture.txt');
+   const text=path.join(profile,textName),video=path.join(profile,videoName);
+   const letter=letterPath?path.join(profile,letterName):null;
+   if(letter)fs.copyFileSync(letterPath,letter);
+   fs.writeFileSync(text,Buffer.from(['\ufeffWindows text preview – UTF-16',...Array(240).fill('A readable line.'),'End of text fixture'].join('\n'),'utf16le'));
+   await createWideVideo(evaluate,video);
    fs.writeFileSync(pdf,pdfFixture());
    fs.writeFileSync(openWith,'Canvas Pro Open With content verification');
    fs.writeFileSync(word,zipSync({
@@ -280,8 +358,7 @@ async function exercise(testMode){
    })()`);
    wordParts['docProps/thumbnail.png']=Buffer.from(data,'base64');
    fs.writeFileSync(layout,zipSync(wordParts));
-   const letter=process.env.CANVAS_WORD_LAYOUT_FIXTURE;
-   const paths=[fixture,path.join(path.dirname(fixture),'Native-preview.psd'),path.join(path.dirname(fixture),'Preview.epub'),word,pdf,openWith,layout];
+   const paths=[fixture,path.join(path.dirname(fixture),'Native-preview.psd'),path.join(path.dirname(fixture),'Preview.epub'),word,pdf,openWith,layout,text,video];
    if(letter)paths.push(letter);
    await evaluate('api.importPaths('+JSON.stringify(paths)+',null).then(()=>refresh())');
   }
@@ -307,10 +384,10 @@ async function exercise(testMode){
     return [false,true].every(light=>{
      document.body.classList.toggle('light-mode',light);
      return getComputedStyle(bar).backgroundColor==='rgba(0, 0, 0, 0)'&&
-      bar.getBoundingClientRect().width===button.getBoundingClientRect().width;
+      button.getBoundingClientRect().width>0;
     });
    }finally{document.body.classList.toggle('light-mode',previous);}
-  })()`),'Open With should only occupy the button width, with a transparent background');
+  })()`),'Open With should remain visible on a transparent toolbar');
   console.log('WINDOWS_DOCUMENT_OPEN_WITH_WITHOUT_BAR_OK');
 
   assert.ok(await evaluate("[...document.querySelectorAll('#preview-content button')].some(button=>button.textContent==='Open With…')"));
@@ -318,7 +395,6 @@ async function exercise(testMode){
   if(testMode){
    await evaluate("closePreview();select(assets.find(asset=>asset.name==='Word floating layout.docx').id);openPreview();true");
    await until("!!document.querySelector('.word-first-page img')?.naturalWidth",'first-page thumbnail for a Word file with a floating layout');
-   assert.equal(await evaluate("document.querySelector('#preview-content .reader-toolbar').textContent"),'Open With…');
    async function wordPreviewPixels() {
     const {data}=await command('Page.captureScreenshot',{format:'png'});
     return evaluate(`(async()=>{
@@ -345,90 +421,40 @@ async function exercise(testMode){
    const layoutPreview=await wordPreviewPixels();
    assert.ok(layoutPreview.pale>1500&&layoutPreview.orange>25,'The first-page image must preserve the page and artwork colors: '+JSON.stringify(layoutPreview));
    console.log('WINDOWS_WORD_LAYOUT_THUMBNAIL_OK');
-   if(process.env.CANVAS_WORD_LAYOUT_FIXTURE){
-    await evaluate("closePreview();select(assets.find(asset=>asset.name==='Student-Warning-Letter-A4.docx').id);openPreview();true");
-    let ready=false;
-    for(let i=0;i<540&&!ready;i++){
-     const state=await evaluate(`document.querySelector('#preview-content .document-pdf')?.src.startsWith('blob:') ? 'pdf'
-      : document.querySelector('.word-reader .word-preview-status') ? 'simplified' : 'pending'`);
-     assert.notEqual(state,'simplified','The exact letter fell back to simplified text');
-     if(state==='pdf')ready=true;
-     else await wait(1000);
-    }
-    assert.ok(ready,'The exact letter did not open in the Windows PDF preview');
-    assert.equal(await evaluate("document.querySelector('#preview-content .reader-toolbar').textContent"),'Open With…');
-    let preview;
-    for(let i=0;i<30;i++){
-     const {data}=await command('Page.captureScreenshot',{format:'png'});
-     preview=await evaluate(`(async()=>{
-      const area=document.querySelector('#preview-content .document-pdf').getBoundingClientRect();
-      const screenshot=new Image();
-      screenshot.src='data:image/png;base64,${data}';
-      await screenshot.decode();
-      const canvas=document.createElement('canvas');
-      const ratio=screenshot.width/innerWidth;
-      canvas.width=Math.floor(area.width*ratio);
-      canvas.height=Math.floor(area.height*ratio);
-      const context=canvas.getContext('2d');
-      context.drawImage(screenshot,-area.x*ratio,-area.y*ratio);
-      const {width,height}=canvas;
-      const {data:pixels}=context.getImageData(0,0,width,height);
-      const pale=(r,g,b)=>r>215&&g>175&&g<246&&r-g>8&&g-b>3;
-      const orange=(r,g,b)=>r>135&&r<245&&g<125&&b<65;
-      const brown=(r,g,b)=>r>32&&r<125&&g>17&&g<90&&b<75&&r-g>11;
-      const paleColumns=new Uint32Array(width);
-      for(let y=0;y<height;y++){
-       for(let x=0;x<width;x++){
-        const i=(y*width+x)*4;
-        if(pale(pixels[i],pixels[i+1],pixels[i+2]))paleColumns[x]++;
-       }
-      }
-      let current=0,left=0,right=0;
-      for(let x=0;x<width;x++){
-       if(paleColumns[x]<height/3)current=0;
-       else if(++current>right-left){
-        right=x+1;left=right-current;
-       }
-      }
-      if(right-left<40)return null;
-      let top=height,bottom=0,background=0;
-      for(let y=0;y<height;y++){
-       for(let x=left;x<right;x++){
-        const i=(y*width+x)*4;
-        if(!pale(pixels[i],pixels[i+1],pixels[i+2]))continue;
-        top=Math.min(top,y);bottom=Math.max(bottom,y);background++;
-       }
-      }
-      const pageWidth=right-left,pageHeight=bottom-top+1;
-      function coverage(x1,y1,x2,y2,match){
-       let total=0,marks=0;
-       for(let y=Math.round(top+y1*pageHeight);y<top+y2*pageHeight;y++){
-        for(let x=Math.round(left+x1*pageWidth);x<left+x2*pageWidth;x++){
-         const i=(y*width+x)*4;
-         if(match(pixels[i],pixels[i+1],pixels[i+2]))marks++;
-         total++;
-        }
-       }
-       return Math.round(1000*marks/total);
-      }
-      return {
-       portrait:Math.round(1000*pageWidth/pageHeight),
-       background:Math.round(1000*background/(pageWidth*pageHeight)),
-       title:coverage(0.05,0.105,0.77,0.16,(r,g,b)=>brown(r,g,b)||orange(r,g,b)),
-       cap:coverage(0.79,0.075,0.96,0.17,brown),
-       footer:coverage(0.05,0.95,0.95,0.99,orange)
-      };
-     })()`);
-     if(matchesLetter(preview))break;
-     await wait(350);
-    }
-    function matchesLetter(result){
-     return result&&result.portrait>650&&result.portrait<770&&result.background>600&&
-      result.title>15&&result.cap>65&&result.footer>50;
-    }
-    assert.ok(matchesLetter(preview),
-     'The rendered letter must show the A4 page, pale background, title, cap artwork and orange footer: '+JSON.stringify(preview));
-    console.log('WINDOWS_STUDENT_WARNING_LETTER_LAYOUT_OK',JSON.stringify(preview));
+  }
+  async function renderLetter(deadline){
+   await evaluate('closePreview();true');
+   const started=performance.now();
+   await openFixture(letterName);
+   try{
+    await until("!!$('.pdf-reader-scroll .pdfViewer .page canvas') && [...document.querySelectorAll('.pdfViewer .textLayer')].some(layer=>/CONDUCT/i.test(layer.textContent))",'the exact letter rendered as selectable pages',deadline);
+   }catch(error){
+    console.error('Letter preview diagnostics',await evaluate(`({
+     firstPageOnly:!!$('.word-first-page:not(:has(.word-cover[hidden]))'),
+     status:$('.document-status')?.textContent||$('.word-preview-status')?.textContent||'',
+     pdfPages:document.querySelectorAll('.pdfViewer .page').length,
+     paintedPages:document.querySelectorAll('.pdfViewer .page canvas').length,
+     textLayers:document.querySelectorAll('.pdfViewer .textLayer').length
+    })`));
+    throw error;
+   }
+   await evaluate("[...$('.reader-toolbar').querySelectorAll('button')].find(button=>button.textContent==='Fit page').click();true");
+   await waitForColors('.pdfViewer .page',colors=>colors.peach>2500&&colors.orange>10,'The Student Warning Letter did not paint its peach background and orange artwork');
+   const elapsed=Math.round(performance.now()-started);
+   assert.ok(elapsed<=deadline,'The exact letter exceeded the preview budget: '+elapsed+' ms');
+   return elapsed;
+  }
+  if(testMode&&letterPath){
+   const prepared=process.env.CANVAS_TEST_PREINSTALLED_CONVERTER==='1';
+   const converterCache=path.join(profile,'Document Converter');
+   if(prepared)assert.ok(!fs.existsSync(converterCache),'The timing test must start with a clean converter profile');
+   const first=await renderLetter(prepared?45000:150000);
+   const stored=await evaluate('selected');
+   assert.deepEqual(fs.readFileSync(path.join(profile,'Library','originals',stored+'.docx')),fs.readFileSync(letterPath),'The Windows library should use the exact letter');
+   const reopened=await renderLetter(2500);
+   if(prepared)assert.ok(!fs.existsSync(converterCache),'The first preview should use the extracted converter without unpacking a copy into user data');
+   console.log('WINDOWS_EXACT_STUDENT_WARNING_LETTER_OK',JSON.stringify({firstMs:first,reopenedMs:reopened}));
+   {
     const probes=[];
     try{
      const installed=registerOpenWithFixture({title:'Installed Compatible DOCX Reader',ext:'docx'});
@@ -440,7 +466,7 @@ async function exercise(testMode){
      const incompatible=registerOpenWithFixture({title:'Installed PDF Reader',ext:'pdf'});
      probes.push(incompatible);
      const host=path.join(install,'CanvasHost.exe');
-     const raw=execFileSync(host,['--associated-apps',process.env.CANVAS_WORD_LAYOUT_FIXTURE],{encoding:'utf8',windowsHide:true});
+     const raw=execFileSync(host,['--associated-apps',letterPath],{encoding:'utf8',windowsHide:true});
      const registered=raw.split(/\r?\n/).filter(Boolean).map(line=>Buffer.from(line.split('\t')[1],'base64').toString('utf8'));
      assert.ok(registered.includes(installed.title)&&registered.includes(cached.title),'Both compatible registry probes must be visible before filtering');
      await evaluate("(async()=>{ await chooseFileApplication(selected); })()");
@@ -453,34 +479,55 @@ async function exercise(testMode){
      for(const probe of probes.reverse())probe.dispose();
     }
    }
+  }else if(letterPath){
+   const afterRestart=await renderLetter(2500);
+   const stored=await evaluate('selected');
+   assert.deepEqual(fs.readFileSync(path.join(profile,'Library','originals',stored+'.docx')),fs.readFileSync(letterPath),'The restarted app should use the exact letter');
+   console.log('WINDOWS_DOCX_CACHE_SURVIVED_RESTART',JSON.stringify({reopenedAfterRestartMs:afterRestart}));
   }
+
   await evaluate("closePreview();select(assets.find(asset=>asset.ext==='pdf').id);openPreview();true");
-  let painted=false;
-  for(let i=0;i<40&&!painted;i++){
-   const {data}=await command('Page.captureScreenshot',{format:'png'});
-   painted=await evaluate(`(async()=>{
-    const frame=document.querySelector('.document-pdf');
-    if(!frame)return false;
-    const area=frame.getBoundingClientRect();
-    const screenshot=new Image();
-    screenshot.src='data:image/png;base64,${data}';
-    await screenshot.decode();
-    const canvas=document.createElement('canvas');
-    canvas.width=100;canvas.height=100;
-    const context=canvas.getContext('2d');
-    const ratio=screenshot.width/innerWidth;
-    context.drawImage(screenshot,area.x*ratio,area.y*ratio,area.width*ratio,area.height*ratio,0,0,100,100);
-    const pixels=context.getImageData(0,0,100,100).data;
-    let ink=0;
-    for(let p=0;p<pixels.length;p+=4){
-     if(pixels[p]>160&&pixels[p+1]<35&&pixels[p+2]>120)ink++;
-    }
-    return ink>300;
-   })()`);
-   if(!painted)await wait(250);
-  }
-  assert.ok(painted,'The PDF page did not paint inside the preview');
+  await waitForColors('.pdf-reader-scroll',colors=>colors.pink>300,'The PDF page did not paint inside the preview');
+  assert.equal(await evaluate("$('.document-page-total').textContent"),'/ 2');
+  await findText('Second PDF page');
+  await until("$('.document-find-count').textContent==='1 / 1' && $('.document-page-number').value==='2'",'PDF search and page navigation');
+  await evaluate('closePreview();openPreview();true');
+  await until("$('.document-page-number').value==='2'",'PDF reading position');
   console.log('WINDOWS_PDF_PAGE_PREVIEW_OK');
+
+  if(testMode){
+   await evaluate('closePreview();true');
+   await openFixture(textName);
+   await until("$('.text-preview')?.textContent.startsWith('Windows text preview – UTF-16')",'UTF-16 TXT preview');
+   await findText('End of text fixture');
+   await until("$('.document-find-count').textContent==='1 / 1' && $('.text-reader-scroll').scrollTop>0",'TXT search and scroll');
+   assert.ok(await evaluate(`(()=>{
+    const text=$('.text-preview'), range=document.createRange();
+    range.setStart(text.firstChild,0);range.setEnd(text.firstChild,7);
+    getSelection().removeAllRanges();getSelection().addRange(range);
+    return document.dispatchEvent(new KeyboardEvent('keydown',{key:'c',ctrlKey:true,cancelable:true}));
+   })()`),'Copy should preserve the selected TXT text');
+   await evaluate('closePreview();openPreview();true');
+   await until("$('.text-reader-scroll').scrollTop>0",'TXT reading position');
+   console.log('WINDOWS_TXT_READER_OK');
+
+   await evaluate("closePreview();document.body.classList.add('light-mode');true");
+   await openFixture(videoName);
+   await until("previewPlayer?.media.readyState>=2 && getComputedStyle($('.player-button')).color==='rgb(36, 36, 36)'",'contrast over the white frame');
+   await evaluate("previewPlayer.media.pause();$('.player-button[aria-label=\"Full screen\"]').click();true",true);
+   await until(`(()=>{
+    const player=document.fullscreenElement;
+    if(!player)return false;
+    const video=player.querySelector('video'),box=video.getBoundingClientRect();
+    const bottom=box.top+(box.height+Math.min(box.height,box.width*video.videoHeight/video.videoWidth))/2;
+    const controls=[...player.querySelectorAll('.player-button,.seek')].filter(control=>control.offsetWidth);
+    return controls.length>1&&controls.every(control=>control.getBoundingClientRect().top>bottom && ['rgb(242, 241, 240)','#f2f1f0'].includes(control.matches('.seek')?getComputedStyle(control).getPropertyValue('--player-ink').trim():getComputedStyle(control).color));
+   })()`,'light fullscreen controls over the black letterbox');
+   assert.match(await evaluate("getComputedStyle($('.media-player:fullscreen .seek')).backgroundImage"),/rgb\(113, 109, 104\)/);
+   await evaluate("$('.player-button[aria-label=\"Exit full screen\"]').click();true",true);
+   await until("!document.fullscreenElement && getComputedStyle($('.player-button')).color==='rgb(36, 36, 36)'",'restored contrast after exiting fullscreen');
+   console.log('WINDOWS_FULLSCREEN_LETTERBOX_CONTRAST_OK');
+  }
   if(testMode){
    const probe=registerOpenWithFixture();
    try{
@@ -506,8 +553,17 @@ async function exercise(testMode){
   assert.ok(await evaluate("(async()=>{const doc=await api.canvasCreate('Windows verification');await CanvasWorkspace.open(doc.id);CanvasWorkspace.add('text',{x:20,y:20});await CanvasWorkspace.flushAll();return !!CanvasWorkspace.doc;})()"));
   console.log('WINDOWS_INSTALLED_LIBRARY_PREVIEW_CANVAS_OK',testMode?'test profile':'normal restart');
  }finally{
-  ws?.close();child.kill();
-  if(child.exitCode===null)await Promise.race([new Promise(resolve=>child.once('exit',resolve)),wait(4000)]);
+  ws?.close();
+  if(child.exitCode===null && child.signalCode===null){
+   let timeout;
+   const exited=new Promise(resolve=>child.once('exit',resolve));
+   try{
+    child.kill();
+    await Promise.race([exited,new Promise((_,reject)=>{
+     timeout=setTimeout(()=>reject(Error('The previous Canvas Pro process did not exit')),10000);
+    })]);
+   }finally{clearTimeout(timeout);}
+  }
  }
 }
 (async()=>{await exercise(true);await exercise(false);})().catch(e=>{console.error(e);process.exitCode=1;});

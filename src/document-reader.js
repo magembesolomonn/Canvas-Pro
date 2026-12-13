@@ -1,0 +1,157 @@
+const documentPositions = new Map();
+
+function mountDocumentReader(asset) {
+ const element = el('div','document-viewer canvas-document-reader');
+ const toolbar = documentActions(asset);
+ toolbar.setAttribute('role','group');
+ toolbar.setAttribute('aria-label','Document controls');
+ const stage = el('div','document-stage');
+ element.append(toolbar,stage);
+
+ const reader = {element,toolbar,stage,position:documentPositions.get(asset.id)};
+ reader.savePosition = position => {
+  if(!position)return;
+  documentPositions.delete(asset.id);
+  documentPositions.set(asset.id,position);
+  if(documentPositions.size>100)documentPositions.delete(documentPositions.keys().next().value);
+ };
+ return reader;
+}
+
+function addDocumentZoom(reader,fitWidth,fitPage) {
+ const controls = el('div','document-controls');
+ controls.append(action('Zoom out',()=>reader.zoomBy(1/1.2)),action('Zoom in',()=>reader.zoomBy(1.2)));
+ if(fitWidth)controls.append(action('Fit width',fitWidth));
+ if(fitPage)controls.append(action('Fit page',fitPage));
+ else if(!fitWidth)controls.append(action('Reset zoom',()=>reader.resetZoom()));
+ reader.toolbar.append(controls);
+ return controls;
+}
+
+function addDocumentFind(reader,search) {
+ const panel = el('div','document-find');
+ panel.hidden = true;
+ const input = el('input');
+ input.type = 'search';
+ input.placeholder = 'Find in document';
+ input.setAttribute('aria-label','Find in document');
+ const count = el('span','document-find-count');
+ count.setAttribute('aria-live','polite');
+ const run = (again=false,backwards=false) => search(input.value,again,backwards);
+ function close() {
+  input.value='';
+  search('',false,false);
+  panel.hidden=true;
+  reader.focusContent?.();
+ }
+ const button = action('Find',()=>reader.find());
+ reader.find = () => {
+  panel.hidden=false;
+  input.focus();
+  input.select();
+ };
+ reader.closeFind = () => {
+  if(panel.hidden)return false;
+  close();
+  return true;
+ };
+ reader.findCount = message => count.textContent=message;
+ input.addEventListener('input',()=>run());
+ input.addEventListener('keydown',event=>{
+  if(event.key==='Enter'){
+   event.preventDefault();
+   run(true,event.shiftKey);
+  }
+ });
+ panel.append(input,action('Previous match',()=>run(true,true)),action('Next match',()=>run(true)),count,action('Close find',close));
+ reader.toolbar.append(button);
+ reader.element.insertBefore(panel,reader.stage);
+}
+
+function mountTextReader(asset) {
+ const reader = mountDocumentReader(asset);
+ const scroll = el('div','text-reader-scroll');
+ scroll.tabIndex=0;
+ scroll.setAttribute('role','region');
+ scroll.setAttribute('aria-label',asset.name);
+ const text = el('pre','text-preview','Loading…');
+ const status = el('p','document-status');
+ status.hidden=true;
+ status.setAttribute('role','status');
+ scroll.append(text);
+ reader.stage.append(status,scroll);
+
+ let disposed=false, content='', lastQuery='', index=-1, ready=false, zoom=1;
+ const highlight = new Highlight();
+ const highlightName = 'canvas-text-search';
+ reader.focusContent=()=>scroll.focus({preventScroll:true});
+ reader.zoomBy=factor=>{
+  zoom=Math.min(3,Math.max(.75,zoom*factor));
+  text.style.fontSize=(14*zoom)+'px';
+ };
+ reader.resetZoom=()=>reader.zoomBy(1/zoom);
+ addDocumentZoom(reader);
+ const wrap = action('Wrap lines',()=>{
+  const wrapped=wrap.getAttribute('aria-pressed')==='true';
+  wrap.setAttribute('aria-pressed',String(!wrapped));
+  text.classList.toggle('text-nowrap',wrapped);
+ });
+ wrap.setAttribute('aria-pressed','true');
+ reader.toolbar.append(wrap);
+ addDocumentFind(reader,(query,again,backwards)=>{
+  highlight.clear();
+  if(!query||!ready){
+   lastQuery='';
+   index=-1;
+   reader.findCount('');
+   return;
+  }
+  const needle = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'giu');
+  const matches = content.matchAll(needle);
+  let first,last,nearest,chosen,total=0;
+  for(const match of matches){
+   const entry={offset:match.index,length:match[0].length,number:++total};
+   first??=entry;
+   last=entry;
+   if(!again||lastQuery!==query)continue;
+   if(backwards&&entry.offset<index)nearest=entry;
+   if(!backwards&&entry.offset>index)nearest??=entry;
+  }
+  if(!again||lastQuery!==query)chosen=first;
+  else chosen=nearest||(backwards?last:first);
+  lastQuery=query;
+  index=chosen?.offset??-1;
+  reader.findCount(chosen?chosen.number+' / '+total:'No matches');
+  if(!chosen)return;
+  const range=document.createRange();
+  range.setStart(text.firstChild,chosen.offset);
+  range.setEnd(text.firstChild,chosen.offset+chosen.length);
+  highlight.add(range);
+  CSS.highlights.set(highlightName,highlight);
+  const bounds=range.getBoundingClientRect(), viewport=scroll.getBoundingClientRect();
+  if(bounds.top<viewport.top||bounds.bottom>viewport.bottom)
+   scroll.scrollTop+=bounds.top-viewport.top-scroll.clientHeight/3;
+  if(bounds.left<viewport.left||bounds.right>viewport.right)
+   scroll.scrollLeft+=bounds.left-viewport.left-scroll.clientWidth/3;
+ });
+
+ api.readText(asset.id).then(result=>{
+  if(disposed)return;
+  content=result.text;
+  text.textContent=content;
+  ready=true;
+  if(result.truncated){
+   status.textContent='Showing the beginning of this file. Open With… to read the rest.';
+   status.hidden=false;
+  }
+  if(reader.position?.kind==='text')scroll.scrollTop=reader.position.top;
+ }).catch(()=>{
+  if(!disposed)text.textContent='Could not read this file. Use Open With… to view the original.';
+ });
+ reader.dispose=()=>{
+  disposed=true;
+  if(ready)reader.savePosition({kind:'text',top:scroll.scrollTop});
+  CSS.highlights.delete(highlightName);
+ };
+ return reader;
+}
