@@ -1,0 +1,29 @@
+name: Transfer verified Canvas Pro 1.1.27 Windows installer
+on:
+  push:
+    branches: [codex/release-1.1.27-transfer]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  transfer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Verify CI artifact and attach installer to draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY"
+          sha=d4261c509e0cb9e935cd30064e3dcde9793dd3c1
+          gh api "$api/actions/runs/49099581220" | jq -e --arg sha "$sha" '.head_sha == $sha and .conclusion == "success"'
+          gh api "$api/releases/480308817" | jq -e --arg sha "$sha" '.draft and .tag_name == "v1.1.27" and .target_commitish == $sha'
+          gh api "$api/actions/artifacts/16670437157/zip" > installer.zip
+          echo '1be0c2c74c0145506fc94636236f016c90b0e945fdb36859d2642a935588bf97  installer.zip' | sha256sum --check
+          file=Canvas-Pro-1.1.27-windows-x64.exe
+          unzip -p installer.zip "$file" > "$file"
+          test -s "$file"
+          sha256sum "$file"
+          gh release upload v1.1.27 "$file" --repo "$GITHUB_REPOSITORY"
+          test "$(gh api "$api/releases/480308817" --jq '.assets[] | select(.name=="Canvas-Pro-1.1.27-windows-x64.exe") | .digest')" = "sha256:$(sha256sum "$file" | cut -d' ' -f1)"
