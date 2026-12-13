@@ -1,29 +1,47 @@
-name: Transfer verified Canvas Pro 1.1.27 Windows installer
+name: Package Canvas Pro 1.1.27 for Apple Silicon
 on:
   push:
     branches: [codex/release-1.1.27-transfer]
 permissions:
-  actions: read
   contents: write
 jobs:
-  transfer:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 15
     steps:
-      - name: Verify CI artifact and attach installer to draft
+      - uses: actions/checkout@v4
+        with:
+          ref: d4261c509e0cb9e935cd30064e3dcde9793dd3c1
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+      - run: node node_modules/electron/install.js
+        env:
+          ELECTRON_INSTALL_ARCH: arm64
+      - run: npm run build:mac
+      - name: Check deployment targets and package the disk image
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = d4261c509e0cb9e935cd30064e3dcde9793dd3c1
+          for file in "dist/Canvas Pro.app/Contents/MacOS/Electron" "dist/Canvas Pro.app/Contents/Resources/app/bin/"*; do
+            test "$(lipo -archs "$file")" = arm64
+            otool -l "$file" | grep -E 'minos 13\.0$'
+          done
+          openssl genpkey -algorithm ED25519 -out "$RUNNER_TEMP/temporary-package-key.pem"
+          CANVAS_UPDATE_KEY="$RUNNER_TEMP/temporary-package-key.pem" npm run package:mac
+          cd dist/releases/1.1.27
+          hdiutil verify Canvas-Pro-1.1.27-apple-silicon.dmg
+          shasum -a 256 -c SHA256SUMS.txt
+          shasum -a 256 Canvas-Pro-1.1.27-apple-silicon.dmg
+      - name: Attach verified DMG to the draft
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          api="repos/$GITHUB_REPOSITORY"
-          sha=d4261c509e0cb9e935cd30064e3dcde9793dd3c1
-          gh api "$api/actions/runs/49099581220" | jq -e --arg sha "$sha" '.head_sha == $sha and .conclusion == "success"'
-          gh api "$api/releases/480308817" | jq -e --arg sha "$sha" '.draft and .tag_name == "v1.1.27" and .target_commitish == $sha'
-          gh api "$api/actions/artifacts/16670437157/zip" > installer.zip
-          echo '1be0c2c74c0145506fc94636236f016c90b0e945fdb36859d2642a935588bf97  installer.zip' | sha256sum --check
-          file=Canvas-Pro-1.1.27-windows-x64.exe
-          unzip -p installer.zip "$file" > "$file"
-          test -s "$file"
-          sha256sum "$file"
+          api="repos/$GITHUB_REPOSITORY/releases/480308817"
+          gh api "$api" | jq -e '.draft and .tag_name == "v1.1.27" and .target_commitish == "d4261c509e0cb9e935cd30064e3dcde9793dd3c1"'
+          file=dist/releases/1.1.27/Canvas-Pro-1.1.27-apple-silicon.dmg
           gh release upload v1.1.27 "$file" --repo "$GITHUB_REPOSITORY"
-          test "$(gh api "$api/releases/480308817" --jq '.assets[] | select(.name=="Canvas-Pro-1.1.27-windows-x64.exe") | .digest')" = "sha256:$(sha256sum "$file" | cut -d' ' -f1)"
+          test "$(gh api "$api" --jq '.assets[] | select(.name=="Canvas-Pro-1.1.27-apple-silicon.dmg") | .digest')" = "sha256:$(shasum -a 256 "$file" | cut -d' ' -f1)"
