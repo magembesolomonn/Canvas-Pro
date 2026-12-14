@@ -406,12 +406,12 @@ async function exercise(testMode){
   assert.ok(await evaluate("[...document.querySelectorAll('#preview-content button')].some(button=>button.textContent==='Open With…')"));
   if(testMode)assert.ok((await evaluate('openLibraryItemMenu([selected])')).some(item=>item.id==='open-with'));
   if(testMode){
-   await evaluate("closePreview();select(assets.find(asset=>asset.name==='Word floating layout.docx').id);openPreview();true");
-   await until("!!document.querySelector('.word-first-page img')?.naturalWidth",'first-page thumbnail for a Word file with a floating layout');
+   await evaluate("closePreview();select(assets.find(asset=>asset.name==='Word floating layout.docx').id);renderInspector();$('#inspector').scrollTop=0;true");
+   await until("!!document.querySelector('.inspector-media[data-format=DOCX] > img')?.naturalWidth",'first-page thumbnail for a Word file with a floating layout');
    async function wordPreviewPixels() {
     const {data}=await command('Page.captureScreenshot',{format:'png'});
     return evaluate(`(async()=>{
-     const image=document.querySelector('.word-first-page img');
+     const image=document.querySelector('.inspector-media[data-format=DOCX] > img');
      const area=image.getBoundingClientRect();
      const screenshot=new Image();
      screenshot.src='data:image/png;base64,${data}';
@@ -430,9 +430,11 @@ async function exercise(testMode){
      return {mode:'first-page',width:image.naturalWidth,height:image.naturalHeight,pale,orange};
     })()`);
    }
-   await until("document.querySelector('.word-first-page img').getBoundingClientRect().width>0",'visible Word thumbnail');
+   await until("document.querySelector('.inspector-media[data-format=DOCX] > img').getBoundingClientRect().width>0",'visible Word thumbnail');
    const layoutPreview=await wordPreviewPixels();
    assert.ok(layoutPreview.pale>1500&&layoutPreview.orange>25,'The first-page image must preserve the page and artwork colors: '+JSON.stringify(layoutPreview));
+   await evaluate('openPreview();true');
+   await until("!!document.querySelector('.word-preview-frame:not([hidden])')",'built-in reader for floating Word layout');
    console.log('WINDOWS_WORD_LAYOUT_THUMBNAIL_OK');
   }
   async function renderLetter(deadline){
