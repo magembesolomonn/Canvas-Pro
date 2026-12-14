@@ -1,0 +1,36 @@
+name: Build and stage 1.1.28 Apple Silicon DMG
+on:
+  push:
+    branches: [codex/stage-mac-1.1.28]
+permissions:
+  contents: write
+jobs:
+  package:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 7747e7a27c05f7469859742439e80bae61a07802
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Build and verify Apple Silicon app and disk image
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          npm ci --ignore-scripts
+          node node_modules/electron/install.js
+          npm run build:mac
+          node -e "require('fs').writeFileSync(process.env.RUNNER_TEMP+'/packaging.key',require('crypto').generateKeyPairSync('ed25519').privateKey.export({format:'pem',type:'pkcs8'}),{mode:0o600})"
+          CANVAS_UPDATE_KEY="$RUNNER_TEMP/packaging.key" npm run package:mac
+          hdiutil verify dist/releases/1.1.28/*.dmg
+          shasum -a 256 dist/releases/1.1.28/*.dmg
+      - name: Upload only the verified DMG for local manifest signing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          test "$(gh release view v1.1.28 --json isDraft --jq .isDraft)" = true
+          gh release upload v1.1.28 dist/releases/1.1.28/*.dmg
