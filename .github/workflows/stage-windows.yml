@@ -1,0 +1,27 @@
+name: Stage verified 1.1.28 Windows installer
+on:
+  push:
+    branches: [codex/stage-windows-1.1.28]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  transfer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Verify the CI archive and stage the installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          test "$(gh run view 49295759444 --json headSha --jq .headSha)" = "7747e7a27c05f7469859742439e80bae61a07802"
+          test "$(gh release view v1.1.28 --json isDraft --jq .isDraft)" = true
+          id=$(gh api "repos/$GH_REPO/actions/runs/49295759444/artifacts" --jq '.artifacts[]|select(.name=="Canvas-Pro-windows-x64")|.id')
+          gh api "repos/$GH_REPO/actions/artifacts/$id/zip" > verified.zip
+          echo "b9bcc4f01ed0e2640f65cc2407e7178487f31e095d3e22296830f3ae63cd476e  verified.zip" | sha256sum --check
+          name=Canvas-Pro-1.1.28-windows-x64.exe
+          unzip -q verified.zip "$name"
+          sha256sum "$name"
+          gh release upload v1.1.28 "$name"
