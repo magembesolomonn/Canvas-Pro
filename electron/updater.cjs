@@ -497,7 +497,6 @@ module.exports = {
   compareVersions,
   parseChecksums,
   releaseAssets,
-  mountPointFromPlist,
   RELEASE_API,
   verifyUpdateSignature,
   EXPECTED_TEAM_ID

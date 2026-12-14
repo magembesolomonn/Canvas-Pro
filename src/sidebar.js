@@ -216,6 +216,10 @@ const SidebarUI = (() => {
   function init() {
     sidebar = $('.sidebar');
     sidebar.id = 'app-sidebar';
+    if (api.platform === 'win32') {
+      document.body.classList.add('windows');
+      sidebar.querySelector('.window-space').prepend($('#import-menu-button'));
+    }
     sidebar.setAttribute('aria-label', 'Navigation');
     measureChrome();
     activePill = el('div', 'sidebar-pill sidebar-active-pill');

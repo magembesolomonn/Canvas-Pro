@@ -25,7 +25,6 @@ function addDocumentZoom(reader,fitWidth,fitPage) {
  if(fitPage)controls.append(action('Fit page',fitPage));
  else if(!fitWidth)controls.append(action('Reset zoom',()=>reader.resetZoom()));
  reader.toolbar.append(controls);
- return controls;
 }
 
 function addDocumentFind(reader,search) {

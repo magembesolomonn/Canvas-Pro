@@ -23,7 +23,7 @@ class MediaCache {
     const job={id,priority}; job.promise=new Promise(resolve=>job.resolve=resolve); this.pending.set(id,job);
     if(priority)this.queue.unshift(job);else this.queue.push(job); this.pump(); return job.promise;
   }
-  async cancelAndDrain(ids){const set=new Set(ids);for(const id of ids)this.blocked.add(id);const waits=[];for(const id of ids){const job=this.pending.get(id);if(job){waits.push(job.promise);if(job.child)job.child.kill('SIGTERM');else{this.queue=this.queue.filter(j=>j!==job);this.pending.delete(id);job.resolve({unavailable:true,peaks:[]});}}}await Promise.allSettled(waits);}
+  async cancelAndDrain(ids){for(const id of ids)this.blocked.add(id);const waits=[];for(const id of ids){const job=this.pending.get(id);if(job){waits.push(job.promise);if(job.child)job.child.kill('SIGTERM');else{this.queue=this.queue.filter(j=>j!==job);this.pending.delete(id);job.resolve({unavailable:true,peaks:[]});}}}await Promise.allSettled(waits);}
   unblock(ids){for(const id of ids)this.blocked.delete(id);}
   pump() {
     if(this.running>=1)return;

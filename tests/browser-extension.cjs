@@ -1,4 +1,4 @@
-const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),http=require('node:http'),crypto=require('node:crypto');const{spawn}=require('node:child_process');const{CaptureBridge}=require('../electron/capture-bridge.cjs');const{Library}=require('../electron/library.cjs');const{DatabaseSync}=require('node:sqlite');
+const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),http=require('node:http');const{spawn}=require('node:child_process');const{CaptureBridge}=require('../electron/capture-bridge.cjs');const{Library}=require('../electron/library.cjs');const{DatabaseSync}=require('node:sqlite');
 const assert=require('node:assert/strict');
 const root=path.resolve(__dirname,'..'),temporary=fs.mkdtempSync(path.join(os.tmpdir(),'canvas-browser-'));let browser,bridge,server,lib;const clients=[];
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));

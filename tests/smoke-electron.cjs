@@ -1,7 +1,7 @@
 process.env.ASSET_TEST_MODE='1';
 process.env.AGAGWU_DATA_DIR='/private/tmp/asset-library-upgrade-test-'+Date.now();
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),crypto=require('node:crypto');
-const {app,clipboard,ClipboardItem}=require('electron');const {Library}=require('../electron/library.cjs');const {DatabaseSync}=require('node:sqlite');
+const {app}=require('electron');const {Library}=require('../electron/library.cjs');const {DatabaseSync}=require('node:sqlite');
 require(process.env.ASSET_LIBRARY_MAIN||'../electron/main.cjs');
 function realLibraryRoot(){
   const support=path.join(os.homedir(),'Library','Application Support');

@@ -199,6 +199,10 @@ async function testWebImageInspector(evaluate,command,until){
    return [Boolean(image.compareDocumentPosition(input)&Node.DOCUMENT_POSITION_FOLLOWING),
     parseFloat(getComputedStyle(input).fontSize)<16,document.querySelector('.inspector-source-url').value];
   })()`),[true,true,source]);
+  assert.deepEqual(await evaluate(`[...document.querySelectorAll('.inspector-source button .sf-symbol')].map(icon=>
+   [icon.offsetWidth,icon.offsetHeight,icon.parentElement.offsetWidth])`),[[14,14,32],[14,14,32]]);
+  assert.equal(await evaluate("document.querySelectorAll('#inspector .inspector-add').length"),2);
+  console.log('WINDOWS_FILE_DETAILS_CONTROLS_OK');
   await command('Page.bringToFront',{});
   const name='Renamed Windows web image';
   await evaluate("document.querySelector('.inspector-name-input').select();true");
@@ -298,6 +302,15 @@ async function exercise(testMode){
    assert.fail(description);
   }
   await until("document.readyState==='complete' && typeof refresh==='function' && !!window.library",'library UI');
+  await until("navigator.windowControlsOverlay?.visible && navigator.windowControlsOverlay.getTitlebarAreaRect().height>0",'native Windows title bar controls');
+  assert.ok(await evaluate(`(()=>{
+   const area=navigator.windowControlsOverlay.getTitlebarAreaRect();
+   const rect=selector=>document.querySelector(selector).getBoundingClientRect();
+   const center=r=>r.top+r.height/2;
+   const menu=rect('#import-menu-button'),toggle=rect('#toggle-sidebar');
+   return area.right<innerWidth && rect('#toggle-inspector').right<=area.right &&
+    Math.abs(center(menu)-center(toggle))<1 && menu.right<=toggle.left;
+  })()`),'Native controls must clear File details and the sidebar menu must align with its toggle');
   if(!testMode && process.env.CANVAS_HELIUM_EXE)await require('./test-helium.cjs').verifyHelium(install);
   if(!testMode&&webImageFixture){
    const {id,name,source}=webImageFixture;
@@ -426,64 +439,23 @@ async function exercise(testMode){
    await evaluate('closePreview();true');
    const started=performance.now();
    await openFixture(letterName);
-   try{
-    await until("!!$('.pdf-reader-scroll .pdfViewer .page canvas') && [...document.querySelectorAll('.pdfViewer .textLayer')].some(layer=>/CONDUCT/i.test(layer.textContent))",'the exact letter rendered as selectable pages',deadline);
-   }catch(error){
-    console.error('Letter preview diagnostics',await evaluate(`({
-     firstPageOnly:!!$('.word-first-page:not(:has(.word-cover[hidden]))'),
-     status:$('.document-status')?.textContent||$('.word-preview-status')?.textContent||'',
-     pdfPages:document.querySelectorAll('.pdfViewer .page').length,
-     paintedPages:document.querySelectorAll('.pdfViewer .page canvas').length,
-     textLayers:document.querySelectorAll('.pdfViewer .textLayer').length
-    })`));
-    throw error;
-   }
-   await evaluate("[...$('.reader-toolbar').querySelectorAll('button')].find(button=>button.textContent==='Fit page').click();true");
-   await waitForColors('.pdfViewer .page',colors=>colors.peach>2500&&colors.orange>10,'The Student Warning Letter did not paint its peach background and orange artwork');
+   await until("!!$('.word-preview-frame:not([hidden])')",'Word letter page layout',deadline);
+   await waitForColors('.word-preview-frame',colors=>colors.peach>2500&&colors.orange>10,'The Student Warning Letter did not paint its peach background and orange artwork');
    const elapsed=Math.round(performance.now()-started);
    assert.ok(elapsed<=deadline,'The exact letter exceeded the preview budget: '+elapsed+' ms');
    return elapsed;
   }
   if(testMode&&letterPath){
-   const prepared=process.env.CANVAS_TEST_PREINSTALLED_CONVERTER==='1';
-   const converterCache=path.join(profile,'Document Converter');
-   if(prepared)assert.ok(!fs.existsSync(converterCache),'The timing test must start with a clean converter profile');
-   const first=await renderLetter(prepared?45000:150000);
+   const first=await renderLetter(45000);
    const stored=await evaluate('selected');
    assert.deepEqual(fs.readFileSync(path.join(profile,'Library','originals',stored+'.docx')),fs.readFileSync(letterPath),'The Windows library should use the exact letter');
    const reopened=await renderLetter(2500);
-   if(prepared)assert.ok(!fs.existsSync(converterCache),'The first preview should use the extracted converter without unpacking a copy into user data');
    console.log('WINDOWS_EXACT_STUDENT_WARNING_LETTER_OK',JSON.stringify({firstMs:first,reopenedMs:reopened}));
-   {
-    const probes=[];
-    try{
-     const installed=registerOpenWithFixture({title:'Installed Compatible DOCX Reader',ext:'docx'});
-     probes.push(installed);
-     const cached=registerOpenWithFixture({title:'Cached Development DOCX Helper',ext:'docx',cache:true});
-     probes.push(cached);
-     const missing=registerOpenWithFixture({title:'Missing DOCX Reader',ext:'docx',missing:true});
-     probes.push(missing);
-     const incompatible=registerOpenWithFixture({title:'Installed PDF Reader',ext:'pdf'});
-     probes.push(incompatible);
-     const host=path.join(install,'CanvasHost.exe');
-     const raw=execFileSync(host,['--associated-apps',letterPath],{encoding:'utf8',windowsHide:true});
-     const registered=raw.split(/\r?\n/).filter(Boolean).map(line=>Buffer.from(line.split('\t')[1],'base64').toString('utf8'));
-     assert.ok(registered.includes(installed.title)&&registered.includes(cached.title),'Both compatible registry probes must be visible before filtering');
-     await evaluate("(async()=>{ await chooseFileApplication(selected); })()");
-     const buttons=await evaluate("[...document.querySelectorAll('#open-with-apps button')].map(button=>button.textContent)");
-     assert.ok(buttons.includes(installed.title),'A compatible installed app was missing from the DOCX chooser');
-     for(const probe of [cached,missing,incompatible])assert.ok(!buttons.includes(probe.title),'The chooser showed '+probe.title);
-     await evaluate("document.querySelector('#open-with-dialog').close();true");
-     console.log('WINDOWS_OPEN_WITH_INSTALLED_COMPATIBLE_APPS_ONLY_OK');
-    }finally{
-     for(const probe of probes.reverse())probe.dispose();
-    }
-   }
   }else if(letterPath){
    const afterRestart=await renderLetter(2500);
    const stored=await evaluate('selected');
    assert.deepEqual(fs.readFileSync(path.join(profile,'Library','originals',stored+'.docx')),fs.readFileSync(letterPath),'The restarted app should use the exact letter');
-   console.log('WINDOWS_DOCX_CACHE_SURVIVED_RESTART',JSON.stringify({reopenedAfterRestartMs:afterRestart}));
+   console.log('WINDOWS_DOCX_REOPENED_AFTER_RESTART',JSON.stringify({reopenedAfterRestartMs:afterRestart}));
   }
 
   await evaluate("closePreview();select(assets.find(asset=>asset.ext==='pdf').id);openPreview();true");

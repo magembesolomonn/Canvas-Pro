@@ -13,7 +13,6 @@
   function youtubeWatchURL(value){try{const u=new URL(value||location.href,location.href);if(u.hostname==='youtu.be'){const id=u.pathname.slice(1).split('/')[0];return id?'https://www.youtube.com/watch?v='+id:'';}if(!/(^|\.)youtube\.com$/i.test(u.hostname))return '';if(u.pathname==='/watch'&&u.searchParams.get('v'))return 'https://www.youtube.com/watch?v='+u.searchParams.get('v');const m=u.pathname.match(/^\/(shorts|live|embed)\/([^/?#]+)/);return m?'https://www.youtube.com/watch?v='+m[2]:'';}catch{return '';}}
   function extractableVideoURL(value){try{const u=new URL(value||location.href,location.href),h=u.hostname.toLowerCase();const yt=youtubeWatchURL(u.href);if(yt)return yt;if((/(^|\.)reddit\.com$/i.test(h)||h==='redd.it')&&/\/comments\/[a-z0-9]+/i.test(u.pathname)){u.hash='';u.search='';return u.href;}if(h==='v.redd.it')return u.href;if(/(^|\.)facebook\.com$/i.test(h)||h==='fb.watch'||h==='fb.com'||/(^|\.)fb\.com$/i.test(h)){u.hash='';return u.href;}return '';}catch{return '';}}
   function extractableItem(el){const u=extractableVideoURL(location.href);if(!u)return null;return {kind:'video',mediaUrl:u,pageUrl:u,title:document.title,poster:originalURL(el?.poster||''),width:el?.videoWidth||0,height:el?.videoHeight||0,element:el};}
-  function youtubeItem(el){return extractableItem(el);}
   function originalURL(value){
     const url=abs(value); if(!url) return '';
     try{
@@ -290,8 +289,7 @@
     let data; try{data=core.collect(post);}catch{return false;}
     if(!data || (!data.items?.length && !data.hasVideo && !data.text)) return false;
     if(!canUseRuntime()){ toast('Reload this page to reconnect', false,'','The extension was reloaded'); return true; }
-    let response=null;
-    try{ response=await chrome.runtime.sendMessage({type:'social-save', post:data}); }
+    try{ await chrome.runtime.sendMessage({type:'social-save', post:data}); }
     catch(e){
       if(contextInvalidated(e)) toast('Reload this page to reconnect', false,'','The extension was reloaded');
       else toast('Could not save this post', false,'',String(e?.message||e||''));

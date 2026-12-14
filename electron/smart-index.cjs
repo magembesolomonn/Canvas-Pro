@@ -28,7 +28,6 @@ function textChunks(text){
   return parts.slice(0,TEXT_CHUNKS);
 }
 const textTool=path.join(__dirname,'../bin/text-tool');
-let textDimensions=0;
 function normalise(values){
   let length=0;
   for(const v of values)length+=v*v;
@@ -42,7 +41,6 @@ async function embedText(text){
     const {stdout}=await execute(textTool,['embed',value.slice(0,4000)],{encoding:'utf8',timeout:15000,maxBuffer:1024*1024});
     const values=JSON.parse(stdout);
     if(!Array.isArray(values)||!values.length)return null;
-    textDimensions=values.length;
     return normalise(values);
   }catch(error){
     return null;
@@ -370,4 +368,4 @@ class SmartIndex{
 
  async close(){this.closed=true;clearTimeout(this.timer);this.activeController?.abort();await this.active;}
 }
-module.exports={SmartIndex,palette,expand};
+module.exports={SmartIndex,palette};

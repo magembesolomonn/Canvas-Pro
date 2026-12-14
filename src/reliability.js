@@ -3,7 +3,7 @@ const importLabels={queued:'Queued',running:'Importing',cancelling:'Stopping…'
 const flipAnimations=new WeakMap();
 function renderImportActivity(jobs=importJobs){
  const previousIds=new Set(importJobs.map(job=>job.id));
- importJobs=jobs;const active=jobs.filter(j=>['queued','running','cancelling'].includes(j.state)).length;
+ importJobs=jobs;
  if(!$('#activity-dialog').open)return;
  const list=$('#import-jobs');
  const animateOrder=!Motion.reduced();

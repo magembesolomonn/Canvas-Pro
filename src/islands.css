@@ -67,7 +67,7 @@ main {
 
 
 .sidebar .section-label {
-  color: var(--section-ink);
+  color: var(--muted);
   margin-block: 16px 4px;
   letter-spacing: normal;
 }
@@ -77,7 +77,7 @@ main {
 }
 
 .sidebar nav button .badge {
-  color: var(--muted);
+  color: var(--tertiary);
 }
 
 
@@ -121,7 +121,7 @@ main {
 
 .toolbar-count,
 #selection-count {
-  color: var(--muted);
+  color: var(--tertiary);
   font-variant-numeric: tabular-nums;
 }
 
@@ -156,8 +156,7 @@ main {
   background: var(--fill-field);
 }
 .filter-bar.library-header .search input {
-  font-family: var(--ui-font);
-  font-size: var(--ui-caption);
+  font-size: var(--ui-label);
 }
 .filter-bar.library-header .search kbd {
   border: 1px solid var(--line-field);
@@ -167,7 +166,7 @@ main {
 
 .inspector-label,
 .inspector .inspector-section-head {
-  color: var(--section-ink);
+  color: var(--muted);
   letter-spacing: normal;
 }
 
@@ -312,7 +311,7 @@ body.light-mode .sidebar-update-dot {
   --settings-rail: #272728;
   --settings-content: #222223;
   --settings-card: #252526;
-  --settings-secondary: #bdbdc2;
+  --settings-secondary: var(--muted);
   --settings-line: #313133;
   --settings-selected: #353537;
 }
@@ -320,7 +319,6 @@ body.light-mode .settings-dialog {
   --settings-rail: var(--island-surface);
   --settings-content: #f6f6f7;
   --settings-card: #ffffff;
-  --settings-secondary: #53535b;
   --settings-line: #e6e6e9;
   --settings-selected: #e2e2e5;
 }
@@ -343,6 +341,9 @@ body.light-mode .settings-dialog {
   border-color: transparent;
   border-radius: var(--ui-control-radius);
   background: var(--fill-hover);
+}
+body.light-mode .settings-dialog .settings-search {
+  background: var(--fill-field);
 }
 .settings-dialog .settings-search:focus-within {
   border-color: var(--focus);
@@ -381,18 +382,24 @@ body.light-mode .settings-dialog {
   font-family: var(--ui-font);
 }
 .sidebar nav button,
-.settings-dialog .settings-copy strong,
-.inspector h3 {
+.settings-dialog .settings-copy strong {
   font-size: var(--ui-label);
   font-weight: 400;
 }
-.sidebar :is(.badge, .section-label),
+.sidebar .section-label,
+.inspector h3,
+.inspector-label {
+  font-size: var(--ui-caption);
+  font-weight: 500;
+  color: var(--muted);
+}
+.sidebar .badge,
 .inspector :is(.inspector-label, .inspector-caption, .hint, .properties),
 .settings-dialog :is(.settings-copy small, .settings-note) {
   font-size: var(--ui-caption);
 }
 .settings-dialog .settings-header h2 {
-  font-size: 21px;
+  font-size: var(--ui-title);
   font-weight: 600;
 }
 .inspector > section,
@@ -500,4 +507,33 @@ body.light-mode .settings-dialog {
 }
 .settings-dialog #current-library-path {
   user-select: text;
+}
+
+body.windows {
+  --traffic-light-inset: 0px;
+  --caption-width: max(0px, 100vw - env(titlebar-area-width, 100vw));
+  --caption-height: env(titlebar-area-height, 0px);
+  --caption-inset: max(0px, var(--caption-width) - var(--inspector));
+}
+body.windows.narrow-inspector {
+  --caption-inset: var(--caption-width);
+}
+body.windows .filter-bar.library-header {
+  padding-right: calc(var(--gallery-pad) + var(--caption-inset));
+}
+body.windows > #inspector {
+  margin-top: max(var(--island-gap), var(--caption-height));
+}
+body.windows .narrow-inspector-close {
+  top: calc(14px + var(--caption-height));
+}
+body.windows .canvas-actions {
+  right: calc(14px + var(--caption-inset));
+}
+body.windows .preview-body {
+  padding-top: max(48px, var(--caption-height));
+}
+
+body :is(button,input,select,textarea):disabled {
+  color: var(--disabled);
 }

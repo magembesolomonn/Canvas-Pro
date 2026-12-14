@@ -1,6 +1,6 @@
 process.env.ASSET_TEST_MODE='1';process.env.AGAGWU_DATA_DIR='/private/tmp/canvas-release-test-'+Date.now();
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');const {app}=require('electron');const {Library}=require('../electron/library.cjs');require(process.env.ASSET_LIBRARY_MAIN||'../electron/main.cjs');
-(async()=>{const base=process.env.AGAGWU_DATA_DIR;const library=new Library(path.join(base,'Library'));const first=path.join(base,'healthy.txt'),changed=path.join(base,'changed.txt'),missing=path.join(base,'missing.txt');for(const file of [first,changed,missing])fs.writeFileSync(file,path.basename(file));const a=(await library.importFile(first)).imported,b=(await library.importFile(changed)).imported,c=(await library.importFile(missing)).imported;fs.writeFileSync(library.file(b),'altered managed fixture');fs.unlinkSync(library.file(c));const before=JSON.stringify(library.list());library.close();
+(async()=>{const base=process.env.AGAGWU_DATA_DIR;const library=new Library(path.join(base,'Library'));const first=path.join(base,'healthy.txt'),changed=path.join(base,'changed.txt'),missing=path.join(base,'missing.txt');for(const file of [first,changed,missing])fs.writeFileSync(file,path.basename(file));await library.importFile(first);const b=(await library.importFile(changed)).imported,c=(await library.importFile(missing)).imported;fs.writeFileSync(library.file(b),'altered managed fixture');fs.unlinkSync(library.file(c));library.close();
 await app.whenReady();const win=global.assetTestWindow;win.webContents.setBackgroundThrottling(false);if(win.webContents.isLoading())await new Promise(r=>win.webContents.once('did-finish-load',r));const js=s=>win.webContents.executeJavaScript(s);const errors=[];win.webContents.on('console-message',e=>{if(e.level==='error'&&!e.message.startsWith('Failed to load resource'))errors.push(e.message);});await js('refresh()');
 const settings=await js(`(()=>{$('#show-settings').click();return {open:$('#settings-dialog').open,gear:!!$('#show-settings .settings-icon'),sidebarButtons:[...document.querySelectorAll('.sidebar-bottom button:not([hidden])')].map(b=>b.id),utilities:['show-extension','settings-infinite'].every(id=>$('#settings-dialog').contains(document.getElementById(id)))};})()`);console.log('SETTINGS_UI',JSON.stringify(settings));assert.equal(settings.open,true);assert.equal(settings.gear,true);
 assert.deepEqual(settings.sidebarButtons,['show-settings']);assert.equal(settings.utilities,true);
@@ -8,9 +8,6 @@ const aiActivity=await js("(()=>{const row=document.querySelector('#ai-activity'
 assert.equal(aiActivity.inSettings,true,'The AI activity is not in the Settings.');
 assert.ok(aiActivity.label.length>0,'The AI activity has no label.');
 await new Promise(r=>setTimeout(r,400));
-const settled=new Library(path.join(base,'Library'));
-const beforeScan=JSON.stringify(settled.list());
-settled.close();
 await new Promise(r=>setTimeout(r,50));assert.equal(await js("$('#settings-dialog').open"),true);
 const cancellation=await js(`(async()=>{await api.startHealth();return api.cancelHealth();})()`);assert.equal(cancellation.state,'cancelled');console.log('HEALTH_CANCEL',cancellation.state);
 

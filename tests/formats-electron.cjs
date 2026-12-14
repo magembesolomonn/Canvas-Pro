@@ -165,7 +165,15 @@ if(exactLetter){
  console.log('STUDENT_WARNING_LETTER_PREVIEW_OK',folder);
  await run('closePreview()');
 }
-await run("select(assets.find(asset=>asset.ext==='pdf').id);openPreview()");
+await run("select(assets.find(asset=>asset.ext==='pdf').id);renderInspector()");
+assert.ok(await waitFor(()=>run(`(() => {
+ const frame=$('.inspector-media'),cover=frame?.querySelector(':scope > img');
+ return frame?.dataset.format==='PDF' && cover?.naturalWidth>0 &&
+  frame.clientHeight===cover.clientHeight &&
+  Math.abs(cover.clientHeight-cover.clientWidth*cover.naturalHeight/cover.naturalWidth)<2 &&
+  $('#inspector .properties')?.textContent.includes('PDF');
+})()`)),'PDF details should show a full proportional cover, format badge and properties');
+await run("openPreview()");
 assert.ok(await waitFor(()=>run("!!$('.pdfViewer .page canvas') && !!$('.pdfViewer .textLayer span')")),'PDF pages and text layer did not load');
 assert.equal(await run("$('.document-page-total').textContent"),'/ 2');
 await run(`(()=>{

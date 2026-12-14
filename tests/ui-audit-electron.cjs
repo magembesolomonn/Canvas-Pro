@@ -18,6 +18,7 @@ require('../electron/main.cjs');
   ids[name]=id;
   insertPalette.run(id,JSON.stringify({palette:palette(nativeImage.createFromPath(file))}));
  }
+ lib.db.prepare("UPDATE asset_analysis SET vector=?,model='fixture'").run(Buffer.from(new Float32Array(512).fill(1).buffer));
  lib.close();
  await app.whenReady();
  const win=global.assetTestWindow;
@@ -50,6 +51,31 @@ require('../electron/main.cjs');
  assert.ok(spacing.addGap>=8,'The collection add button crowds the sidebar edge: '+spacing.addGap+'px');
  assert.ok(spacing.badgeRight<=spacing.sidebarRight,'The count badge overflows the sidebar');
 
+ await run("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))");
+ const drag=await run(`(()=>{
+  const gallery=$('#gallery').getBoundingClientRect(),second=layout.positions[1];
+  return {start:{x:Math.round(gallery.left+4),y:Math.round(gallery.top+4)},
+   end:{x:Math.round(gallery.left+second.x+20),y:Math.round(gallery.top+second.y+20)}};
+ })()`);
+ const mouse=(type,point)=>win.webContents.sendInputEvent({type,...point,button:'left',clickCount:1,modifiers:type==='mouseUp'?[]:['leftButtonDown']});
+ win.webContents.sendInputEvent({type:'mouseMove',...drag.start});
+ await wait(50);
+ mouse('mouseDown',drag.start);
+ await wait(50);
+ mouse('mouseMove',drag.end);
+ await until(()=>run("!!$('.gallery-selection')&&selection.ids.size===2"),'drag across two cards');
+ mouse('mouseUp',drag.end);
+ await until(()=>run("!$('.gallery-selection')&&!!$('.selection-title')"),'drag selection inspector');
+ assert.equal(await run("document.querySelectorAll('.card[aria-selected=true]').length"),2);
+ win.webContents.sendInputEvent({type:'mouseMove',...drag.start});
+ await wait(50);
+ mouse('mouseDown',drag.start);
+ await wait(50);
+ mouse('mouseMove',{x:drag.start.x+40,y:drag.start.y+40});
+ await until(()=>run("selection.ids.size===1"),'narrow drag');
+ win.webContents.sendInputEvent({type:'keyDown',keyCode:'Escape'});
+ await until(()=>run("!$('.gallery-selection')&&selection.ids.size===2"),'Escape restores selection');
+ mouse('mouseUp',drag.start);
  const galleryA11y=await run(`(()=>{
   const gallery=$('#gallery');
   select('${ids['Landscape.png']}');
@@ -116,6 +142,58 @@ require('../electron/main.cjs');
  const paletteHex=await run(`assetById.get('${ids['Landscape.png']}').smart.palette[0].hex`);
  await run(`select('${ids['Landscape.png']}');renderInspector()`);
  assert.equal(await run("!![...document.querySelectorAll('#inspector h3')].find(heading=>heading.textContent==='Image properties')?.nextElementSibling?.checkVisibility()"),true);
+ const editors=await run(`(()=>{
+  const previous=document.body.classList.contains('light-mode');
+  document.body.classList.add('light-mode');
+  try{
+   return [...document.querySelectorAll('#inspector .inspector-add')].map(button=>{
+    const editor=document.getElementById(button.getAttribute('aria-controls'));
+    const input=editor.querySelector('input'),hidden=!editor.matches(':popover-open');
+    button.scrollIntoView({block:'center'});
+    const restingFill=getComputedStyle(button).backgroundColor;
+    button.click();
+    const bounds=editor.getBoundingClientRect();
+    const opened=editor.matches(':popover-open')&&document.activeElement===input&&bounds.width>140&&bounds.right<=innerWidth&&bounds.bottom<=innerHeight&&bounds.top>=0;
+    const hasCreate=editor.querySelector('.inspector-create').checkVisibility();
+    const fills=[input,$('.inspector-name-input'),$('.inspector-notes'),$('.find-similar')].map(node=>getComputedStyle(node).backgroundColor).concat(restingFill);
+    editor.querySelector('.inspector-create').click();
+    const style=getComputedStyle(input);
+    const borderless=style.borderColor==='rgba(0, 0, 0, 0)'&&style.outlineStyle==='none'&&
+     style.boxShadow==='none'&&getComputedStyle(editor).borderWidth==='0px';
+    input.value='cancelled';
+    input.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+    return {hidden,opened,fills,hasCreate,borderless,closed:!editor.matches(':popover-open')&&!input.value};
+   });
+  }finally{document.body.classList.toggle('light-mode',previous);}
+ })()`);
+ assert.equal(editors.length,2);
+ for(const editor of editors)assert.deepEqual(editor,{hidden:true,opened:true,hasCreate:true,borderless:true,fills:Array(5).fill('rgb(227, 227, 229)'),closed:true});
+ const typeStyles=await run(`(()=>{
+  const previous=document.body.classList.contains('light-mode');
+  try{
+   return [false,true].map(light=>{
+    document.body.classList.toggle('light-mode',light);
+    const check=(selector,size,weight,ink)=>{
+     const style=getComputedStyle($(selector));
+     const probe=document.createElement('span');
+     probe.style.color='var('+ink+')';
+     document.body.append(probe);
+     const expected=getComputedStyle(probe).color;
+     probe.remove();
+     return style.fontFamily.startsWith('system-ui')&&style.fontSize===size+'px'&&style.fontWeight===String(weight)
+       &&style.color===expected;
+    };
+    return [
+     check('#view-title',16,600,'--text'),
+     check('.sidebar nav button',13,400,'--text'),
+     check('.inspector-name-input',13,400,'--text'),
+     check('#inspector h3',12,500,'--muted'),
+     check('#count',12,400,'--tertiary')
+    ];
+   });
+  }finally{document.body.classList.toggle('light-mode',previous);}
+ })()`);
+ assert.deepEqual(typeStyles,Array.from({length:2},()=>Array(5).fill(true)),'Interface typography and colour roles should match in both themes');
  await run("$('#search').value='Portrait'; $('#inspector .color-palette .color-swatch').click()");
  await until(()=>run(`view==='smart' && !catalogHydration && visible.some(asset=>asset.id==='${ids['Landscape.png']}') && mounted.has('${ids['Landscape.png']}')`),'first swatch shows matching images');
  assert.equal(await run("$('#search').value"),'');
@@ -261,6 +339,66 @@ require('../electron/main.cjs');
   const rows=await run('api.captureAssets('+JSON.stringify(pasted.ids)+')');
   assert.equal(rows[0].url,url);
  }finally{clipboard.readText=readText;}
+ await run(`setView('all');true`);
+ await until(()=>run(`assetById.has('${ids['Landscape.png']}') && visible.some(a=>a.id==='${ids['Landscape.png']}')`),'source file visible');
+ await run(`select('${ids['Landscape.png']}');renderInspector()`);
+ await run(`(()=>{
+  $('#inspector .inspector-add[aria-label="Add tags"]').click();
+  const input=document.activeElement;
+  input.parentElement.querySelector('.inspector-create').click();
+  input.value='Gallery test';
+  input.dispatchEvent(new Event('input',{bubbles:true}));
+  input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+ })()`);
+ await until(()=>run("current()?.tags.includes('Gallery test')&&!current().tags.includes('cancelled')"),'save tag');
+ await run(`(()=>{
+  $('#inspector .inspector-add[aria-label="Add to collection"]').click();
+  const input=document.activeElement;
+  input.value='Gallery collection';
+  input.dispatchEvent(new Event('input',{bubbles:true}));
+  input.parentElement.querySelector('.inspector-create').click();
+ })()`);
+ await until(()=>run("current()?.folders.includes('Gallery collection')&&document.querySelectorAll('#inspector .inspector-chip-row .chip').length>=2"),'create collection');
+ await run(`select('${ids['Portrait.png']}');renderInspector()`);
+ for(const [label,value,key] of [['Add tags','Gallery test','tags'],['Add to collection','Gallery collection','folders']]){
+  const chosen=await run(`(()=>{
+   const button=$('#inspector .inspector-add[aria-label="${label}"]');
+   button.scrollIntoView({block:'center'});
+   button.click();
+   const options=document.querySelectorAll('.inspector-editor:popover-open .select-list button');
+   const match=[...options].find(node=>node.textContent==='${value}');
+   if(!match?.checkVisibility())return false;
+   match.click();
+   return true;
+  })()`);
+  assert.ok(chosen,'select existing '+value+' without typing');
+  await until(()=>run(`current()?.${key}.includes('${value}')`),'assign '+value);
+ }
+ await run(`select('${ids['Landscape.png']}');renderInspector()`);
+ const bulkOptions=await run(`(()=>{
+  select('${ids['Square.png']}',{metaKey:true});
+  renderInspector();
+  const options=[...document.querySelectorAll('#inspector .inspector-add')].map(button=>{
+   button.scrollIntoView({block:'center'});
+   button.click();
+   const menu=$('.inspector-editor:popover-open');
+   const names=[...menu.querySelectorAll('.select-list button')].map(node=>node.textContent);
+   menu.hidePopover();
+   return names;
+  });
+  select('${ids['Landscape.png']}');
+  renderInspector();
+  return options;
+ })()`);
+ assert.ok(bulkOptions[0].includes('Gallery test')&&bulkOptions[1].includes('Gallery collection'));
+ let copied;
+ try{
+  clipboard.writeText=async value=>{copied=value;};
+  await run("$('#inspector .color-swatch').dispatchEvent(new MouseEvent('click',{altKey:true}))");
+  await until(()=>copied===paletteHex,'Alt-click copies the selected colour');
+ }finally{clipboard.writeText=writeText;}
+ await run("$('#inspector .find-similar').click()");
+ await until(()=>run("$('#view-title').textContent==='Similar at Landscape.png'"),'similar items heading uses the source filename');
  console.log('UI_AUDIT_OK');
  app.quit();
 })().catch(error=>{console.error('UI_AUDIT_FAILED',error.stack);try{lib.close();}catch{}app.exit(1);});

@@ -1,6 +1,5 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const path = require('node:path');
 const {app,nativeTheme} = require('electron');
 const profile = fs.mkdtempSync('/private/tmp/canvas-sidebar-');
 process.env.ASSET_TEST_MODE = '1';

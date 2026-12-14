@@ -4,10 +4,10 @@ All file types can be imported, tagged, collected, exported and stored without c
 
 | Format | Preview implementation and limits |
 | --- | --- |
-| Word (DOCX, DOC), RTF, ODT | Scrollable document reader for paragraphs, tables, embedded raster images, headers, footers and notes. macOS converts DOC, RTF and ODT for reading. Windows downloads its converter on first use and prepares these formats locally. Use Quick Look or Open original for exact pagination, charts, embedded objects or protected files. |
+| Word (DOCX, DOC), RTF, ODT | Scrollable document reader for paragraphs, tables, embedded raster images, headers, footers and notes. macOS converts DOC, RTF and ODT for reading. Windows renders DOCX in the app and offers Windows preview and Open With for DOC, RTF and ODT. Use Quick Look or Open original for exact pagination, charts, embedded objects or protected files. |
 | After Effects (AEP, AEPX, AET, AETX) | Shows a system thumbnail when available on macOS or Windows. Open original uses the associated application. Composition playback and linked footage require After Effects. |
 | Excel (XLSX), PowerPoint (PPTX) | In-app worksheet values and slide text. Use the original for exact formatting, charts, animations and embedded objects. Embedded package thumbnails appear in the gallery when present. |
-| Excel (XLS), PowerPoint (PPT) | Windows converts to PDF for in-app preview. macOS uses Quick Look when a preview provider is available. |
+| Excel (XLS), PowerPoint (PPT) | Windows offers the installed preview handler and Open With. macOS uses Quick Look when a preview provider is available. |
 | Illustrator (AI) | PDF-compatible files open in the in-app PDF viewer. Files without a PDF representation require Illustrator or another compatible application. |
 | Pages, Numbers, Keynote | System preview when available, with Quick Look or Windows preview and Open original. |
 | PDF | In-app PDF viewer with page navigation. |

@@ -97,7 +97,7 @@ const WorkbenchUI=(()=>{
  function rankOrder(){return !!color||!!similarScores;}
  function accepts(a){return view!=='smart'||((!similarIds||similarIds.has(a.id))&&(!color||colorMatch(a,color)));}
  function showSimilarInLibrary(source,result){
-  similarIds=new Set(result.map(r=>r.id));similarScores=new Map(result.map(r=>[r.id,r.score]));title='Similar to '+(source.name||'image');
+  similarIds=new Set(result.map(r=>r.id));similarScores=new Map(result.map(r=>[r.id,r.score]));title='Similar at '+(source.name||'image');
   setView('smart',null,false,{keepWorkbench:true,type:'all',pendingSelection:result[0]?.id||null});
  }
  async function similar(id){

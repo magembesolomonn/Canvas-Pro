@@ -1,7 +1,7 @@
 :root {
   color-scheme: light dark;
-  font: 13px/1.4 -apple-system, BlinkMacSystemFont, sans-serif;
-  color: light-dark(#242424, #ededed);
+  font: 13px/1.4 system-ui, sans-serif;
+  color: light-dark(#1d1d1f, #f0f0f0);
   background: light-dark(#fafafa, #212121);
 }
 body {
@@ -19,12 +19,13 @@ main {
 }
 h1 {
   margin: 12px 0 6px;
-  font-size: 18px;
+  font-size: 16px;
+  font-weight: 600;
 }
 p { margin: 0; }
 #version { margin-top: 12px; }
 footer {
   margin-top: auto;
   padding-top: 16px;
-  color: light-dark(#555, #c5c5c5);
+  color: light-dark(#606060, #b0b0b0);
 }

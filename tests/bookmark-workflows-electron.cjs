@@ -68,7 +68,7 @@ let server,lib;
   const [,label,count]=socialFixtures[index];
   await poll(()=>run(`mounted.get('${assetId}')?.querySelector('.social-card-icon')?.naturalWidth>0`));
   if(count)await poll(()=>run(`[...mounted.get('${assetId}').querySelectorAll('.social-card-photo')].filter(img=>img.naturalWidth>0).length===${count}`));
-  const card=await run(`(()=>{const card=mounted.get('${assetId}'),text=card.querySelector('.social-card-text');return {label:card.querySelector('.social-card-icon').alt,clamp:Number(getComputedStyle(text).webkitLineClamp)||0,overflow:text.scrollHeight>text.clientHeight+1,footer:getComputedStyle(card.querySelector('.card-meta')).display,systemFont:getComputedStyle(text).fontFamily.includes('-apple-system')};})()`);
+  const card=await run(`(()=>{const card=mounted.get('${assetId}'),text=card.querySelector('.social-card-text');return {label:card.querySelector('.social-card-icon').alt,clamp:Number(getComputedStyle(text).webkitLineClamp)||0,overflow:text.scrollHeight>text.clientHeight+1,footer:getComputedStyle(card.querySelector('.card-meta')).display,systemFont:getComputedStyle(text).fontFamily.startsWith('system-ui')};})()`);
   assert.equal(card.label,label);assert.equal(card.footer,'none');assert.equal(card.systemFont,true);
   if(count)assert.equal(card.clamp,3,'a post with pictures keeps three lines of words');
   assert.ok(card.clamp>=1,'the words fit whole lines');

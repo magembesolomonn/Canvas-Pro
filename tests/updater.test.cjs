@@ -12,7 +12,6 @@ const {
   compareVersions,
   parseChecksums,
   releaseAssets,
-  mountPointFromPlist,
   RELEASE_API
 } = require('../electron/updater.cjs');
 

@@ -277,21 +277,18 @@ const mediaWrites=new Map();
 let mediaListenerActive=false;
 function pruneRegionRecords(records){
  const now=Date.now();
- for(const key of Object.keys(records||{}))if(records[key].expires<Date.now())delete records[key];
+ for(const key of Object.keys(records||{}))if(records[key].expires<now)delete records[key];
  return records;
 }
 async function rehydrateWatchedTabs(){
  try{
   const all=await chrome.storage.session.get(null);
   const now=Date.now();
-  let changed=false;
   for(const [key,value] of Object.entries(all||{})){
    if(!key.startsWith('media-watch:')) continue;
    const tabId=Number(key.slice('media-watch:'.length));
    if(!Number.isInteger(tabId)||!value||value.expires<=now){
-    delete all[key];
     await chrome.storage.session.remove(key);
-    changed=true;
     continue;
    }
    watchedMediaTabs.add(tabId);

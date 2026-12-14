@@ -1,4 +1,4 @@
-const fs=require('node:fs'),path=require('node:path'),zlib=require('node:zlib'),crypto=require('node:crypto'),{spawn,execFile}=require('node:child_process'),{pipeline}=require('node:stream/promises'),{Readable,Transform}=require('node:stream');
+const fs=require('node:fs'),path=require('node:path'),zlib=require('node:zlib'),crypto=require('node:crypto'),{spawn}=require('node:child_process'),{pipeline}=require('node:stream/promises'),{Readable,Transform}=require('node:stream');
 
 const {version:YTDLP_VERSION}=require('./yt-dlp-release.json');
 const windows=process.platform==='win32';
@@ -64,9 +64,6 @@ function youTubeWatchURL(value){
     return '';
   }catch{return '';}
 }
-function isReddit(value){
-  const h=hostname(value); return /(^|\.)reddit\.com$/i.test(h)||h==='v.redd.it'||h==='redd.it';
-}
 function redditURL(value){
   try{
     const u=new URL(value);
@@ -75,9 +72,6 @@ function redditURL(value){
     if(/\/comments\/[a-z0-9]+/i.test(u.pathname)){u.hash='';u.search='';return u.href;}
     return u.href;
   }catch{return '';}
-}
-function isFacebook(value){
-  const h=hostname(value); return /(^|\.)facebook\.com$/i.test(h)||h==='fb.watch'||h==='fb.com'||/(^|\.)fb\.com$/i.test(h);
 }
 function facebookURL(value){
   try{
@@ -223,4 +217,4 @@ class YtDlp {
   }
 }
 
-module.exports={YtDlp,isYouTube,youTubeWatchURL,isReddit,redditURL,isFacebook,facebookURL,extractableVideoURL,isExtractableVideo};
+module.exports={YtDlp,extractableVideoURL,isExtractableVideo};

@@ -45,4 +45,4 @@ async function resolveInstagramVideo(pageUrl,poster){
  return videoFromEmbed(html,post,poster);
 }
 
-module.exports={instagramPost,videoFromEmbed,resolveInstagramVideo};
+module.exports={instagramPost,resolveInstagramVideo};

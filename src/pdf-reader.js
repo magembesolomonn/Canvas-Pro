@@ -12,9 +12,8 @@ function loadPdfViewer() {
  });
 }
 
-function mountPdfReader(asset,source='asset://file/'+asset.id,host=mountDocumentReader(asset)) {
- const reader = host;
- reader.stage.replaceChildren();
+function mountPdfReader(asset) {
+ const reader = mountDocumentReader(asset);
  const scroll = el('div','pdf-reader-scroll');
  scroll.tabIndex=0;
  scroll.setAttribute('role','region');
@@ -106,7 +105,7 @@ function mountPdfReader(asset,source='asset://file/'+asset.id,host=mountDocument
    status.hidden=!error;
   },{signal:controller.signal});
   task=pdf.getDocument({
-   url:source, cMapUrl:new URL('cmaps/',base).href,
+   url:'asset://file/'+asset.id, cMapUrl:new URL('cmaps/',base).href,
    iccUrl:new URL('iccs/',base).href, standardFontDataUrl:new URL('standard_fonts/',base).href,
    wasmUrl:new URL('wasm/',base).href, enableXfa:true
   });

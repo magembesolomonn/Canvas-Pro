@@ -1,5 +1,5 @@
 process.env.ASSET_TEST_MODE='1';process.env.AGAGWU_DATA_DIR='/private/tmp/asset-paste-test-'+Date.now();
-const {app,ClipboardItem,nativeImage,clipboard,shell}=require('electron');const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),http=require('node:http');const {clipboardData}=require('../electron/clipboard-data.cjs');const {importBuffer,importURL}=require(process.env.ASSET_LIBRARY_MAIN||'../electron/main.cjs');
+const {app,ClipboardItem,nativeImage,clipboard,shell}=require('electron');const assert=require('node:assert/strict'),path=require('node:path'),http=require('node:http');const {clipboardData}=require('../electron/clipboard-data.cjs');const {importBuffer,importURL}=require(process.env.ASSET_LIBRARY_MAIN||'../electron/main.cjs');
 (async()=>{await app.whenReady();const png=nativeImage.createFromPath(path.join(__dirname,'fixtures/Landscape.png')).toPNG();
 const data=await clipboardData({read:async()=>[new ClipboardItem({'image/png':new Blob([new Uint8Array(png)],{type:'image/png'})})],readText:async()=>''});const image=nativeImage.createFromBuffer(data.image.buffer);if(image.isEmpty())throw new Error('Actual ClipboardItem image failed');const imageResult=await importBuffer(image.toPNG(),'Web clipboard.png',null);if(imageResult.imported!==1)throw new Error('Clipboard image import failed');
 const win=global.assetTestWindow;
@@ -35,6 +35,8 @@ try{
   const name=$('.inspector-name-input'),media=$('.inspector-media'),url=$('.inspector-source-url');
   return [Boolean(media.compareDocumentPosition(name)&Node.DOCUMENT_POSITION_FOLLOWING),parseFloat(getComputedStyle(name).fontSize)<16,url.value,url.readOnly];
  })()`),[true,true,source,true]);
+ assert.deepEqual(await run(`[...document.querySelectorAll('.inspector-source button .sf-symbol')].map(icon=>
+  [icon.offsetWidth,icon.offsetHeight,icon.parentElement.offsetWidth])`),[[14,14,32],[14,14,32]]);
  await run("$('.inspector-name-input').select()");
  await win.webContents.insertText('New picture name');
  win.webContents.sendInputEvent({type:'keyDown',keyCode:'Return'});

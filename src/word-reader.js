@@ -9,7 +9,7 @@ function mountWordReader(asset){
  scroll.append(article);
  stage.append(scroll);
  const controller=new AbortController(),images=new Map();
- let worker,timer,frame,frameMessage,previewURL,cover,pdfReader,position,zoom=1,fitMode='page';
+ let worker,timer,frame,frameMessage,previewURL,cover,position,zoom=1,fitMode='page';
  const send=(type,value)=>frame?.contentWindow?.postMessage({type,value},'*');
  function scale(mode,factor){
   fitMode=mode;
@@ -22,7 +22,7 @@ function mountWordReader(asset){
  reader.focusContent=()=>frame&&!frame.hidden?frame.focus():scroll.focus({preventScroll:true});
  reader.zoomBy=factor=>scale('custom',factor);
  reader.resetZoom=()=>scale('width');
- const zoomControls=addDocumentZoom(reader,reader.resetZoom,()=>scale('page'));
+ addDocumentZoom(reader,reader.resetZoom,()=>scale('page'));
  addDocumentFind(reader,(query,again,backwards)=>{
   if(frame&&!frame.hidden){
    send('word-preview-find',{query,again,backwards});
@@ -33,8 +33,6 @@ function mountWordReader(asset){
   const match=window.find(query,false,backwards,true,false,false,false);
   reader.findCount(match?'':'No matches');
  });
- const findButton=reader.toolbar.lastElementChild;
- const findPanel=stage.previousElementSibling;
  function stopWorker(){clearTimeout(timer);worker?.terminate();worker=null;}
  function removeFrame(){
   if(frameMessage)removeEventListener('message',frameMessage);
@@ -81,7 +79,7 @@ function mountWordReader(asset){
   stage.append(frame);
  }
  async function renderWordPages(files){
-  const complex=Object.entries(files).some(([name,bytes])=>
+  const complex=api.platform==='darwin'&&Object.entries(files).some(([name,bytes])=>
    /^word\/(?:document|header\d+|footer\d+)\.xml$/i.test(name)&&
    /<(?:[\w.-]+:)?(?:anchor|txbxContent|background)(?=[\s/>])/i.test(new TextDecoder().decode(bytes)));
   const simplified=()=>{
@@ -93,7 +91,7 @@ function mountWordReader(asset){
    }catch{fail('Could not read the document content.');}
   };
   if(!complex){
-   renderPages({files},()=>fail('Could not lay out the Word document.'));
+   renderPages({files},simplified);
    return;
   }
   article.textContent='Preparing Word page layout…';
@@ -122,18 +120,7 @@ function mountWordReader(asset){
    return;
   }
 
-  hideCover();
-  zoomControls.remove();
-  findButton.remove();
-  findPanel.remove();
-  previewURL=URL.createObjectURL(new Blob([preview.bytes],{type:'application/pdf'}));
-  const pdfHost={...reader};
-  pdfReader=mountPdfReader(asset,previewURL,pdfHost);
-  reader.zoomBy=pdfReader.zoomBy;
-  reader.resetZoom=pdfReader.resetZoom;
-  reader.find=pdfReader.find;
-  reader.closeFind=pdfReader.closeFind;
-
+  simplified();
  }
  function render(files){
   const xml=name=>{
@@ -240,8 +227,7 @@ function mountWordReader(asset){
  }
  load().catch(()=>{if(!controller.signal.aborted)fail('Could not read the document.');});
  reader.dispose=()=>{
-  if(pdfReader)pdfReader.dispose();
-  else if(position)reader.savePosition(position);
+  if(position)reader.savePosition(position);
   else if(scroll.isConnected)reader.savePosition({kind:'word-text',top:scroll.scrollTop});
   controller.abort();stopWorker();removeFrame();
   if(previewURL)URL.revokeObjectURL(previewURL);

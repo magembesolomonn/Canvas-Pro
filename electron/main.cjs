@@ -422,10 +422,14 @@ function appearanceState(){
  const highContrast=!!nativeTheme.shouldUseHighContrastColors;
  return {dark,highContrast,theme:prefs.theme};
 }
+function windowsTitleBar(dark){
+ return {color:'#00000000',symbolColor:dark?'#eeeeee':'#222222',height:56};
+}
 function applyAppearanceWindow(){
  if(!win||win.isDestroyed())return;
  const state=appearanceState();
  win.setBackgroundColor(state.dark?'#0a0a0a':'#ffffff');
+ if(process.platform==='win32')win.setTitleBarOverlay(windowsTitleBar(state.dark));
  win.webContents.send('appearance-changed',state);
  if(floatingWindow&&!floatingWindow.isDestroyed())floatingWindow.webContents.send('appearance-changed',state);
 }
@@ -510,7 +514,14 @@ function zoomMenuItem(id,label,accelerator,direction){
 }
 function createWindow() {
   const appearance=appearanceState();
-  win = new BrowserWindow({ ...savedWindowBounds(), minWidth: 760, minHeight: 600, show: testMode, title: 'Canvas Pro', backgroundColor: appearance.dark?'#0a0a0a':'#ffffff', transparent: false, ...(process.platform==='darwin'?{titleBarStyle:'hiddenInset',trafficLightPosition:{x:22,y:22}}:{autoHideMenuBar:true,icon:path.join(app.getAppPath(),'src/assets/app-icon.png')}), webPreferences: { preload: path.join(__dirname, 'preload.cjs'), autoplayPolicy: 'no-user-gesture-required', contextIsolation: true, nodeIntegration: false, sandbox: true, plugins: true } });
+  const chrome=process.platform==='darwin'
+    ? {titleBarStyle:'hiddenInset',trafficLightPosition:{x:22,y:22}}
+    : {autoHideMenuBar:true,icon:path.join(app.getAppPath(),'src/assets/app-icon.png')};
+  if(process.platform==='win32'){
+    chrome.titleBarStyle='hidden';
+    chrome.titleBarOverlay=windowsTitleBar(appearance.dark);
+  }
+  win = new BrowserWindow({ ...savedWindowBounds(), minWidth: 760, minHeight: 600, show: testMode, title: 'Canvas Pro', backgroundColor: appearance.dark?'#0a0a0a':'#ffffff', transparent: false, ...chrome, webPreferences: { preload: path.join(__dirname, 'preload.cjs'), autoplayPolicy: 'no-user-gesture-required', contextIsolation: true, nodeIntegration: false, sandbox: true, plugins: true } });
   win.webContents.on('before-input-event',(event,input)=>{
     if(input.type==='keyDown'&&input.meta&&input.shift&&!input.control&&!input.alt&&input.code==='KeyF'){
       event.preventDefault();
@@ -714,7 +725,6 @@ app.whenReady().then(async () => {
   });
 
   const documents=createDocumentPreview({
-    userData:app.getPath('userData'),
     thumbnail:(owner,id)=>owner===library?thumbnail(id,true):null
   });
   ipcMain.handle('document-preview',async(event,id,token)=>{
@@ -981,7 +991,7 @@ app.whenReady().then(async () => {
     if(workbench.backingUp)throw Error('Wait for the library backup to finish.');
     const count=records.length;const answer=await dialog.showMessageBox(win,{type:'warning',message:empty?'Empty Trash?':`Delete ${count===1?'this file':count+' files'} permanently?`,detail:`This permanently removes ${count===1?'the file and its originals':count+' files and their originals'}, thumbnails, cover artwork, waveforms and cached previews from Canvas Pro’s library. It cannot be undone. Source files outside the library are not removed.`,buttons:['Cancel',empty?'Empty Trash':'Delete Permanently'],defaultId:0,cancelId:0,noLink:true});if(answer.response!==1)return {deleted:0,cancelled:true};
     try{const result=await library.permanentDelete(records.map(a=>a.id),{beforeRemove:async deleting=>{
-      await Promise.all([mediaCache.cancelAndDrain(deleting),bookmarks.cancelAndDrain(deleting),documents.drainCacheWrites(library)]);const set=new Set(deleting);for(let i=thumbnailQueue.length-1;i>=0;i--)if(set.has(thumbnailQueue[i].id)){const [job]=thumbnailQueue.splice(i,1);job.resolve(null);}
+      await Promise.all([mediaCache.cancelAndDrain(deleting),bookmarks.cancelAndDrain(deleting)]);const set=new Set(deleting);for(let i=thumbnailQueue.length-1;i>=0;i--)if(set.has(thumbnailQueue[i].id)){const [job]=thumbnailQueue.splice(i,1);job.resolve(null);}
       await Promise.allSettled(deleting.map(id=>Promise.all([thumbPending.get(id),thumbPending.get(id+':preview'),thumbPending.get(id+':browser'),...[...previewSizes].map(size=>thumbPending.get(id+':detail-'+size))].filter(Boolean))).filter(Boolean));
     }});for(const id of result.ids){thumbnailMisses.delete(id);thumbnailMisses.delete(id+':preview');for(const size of previewSizes)thumbnailMisses.delete(id+':detail-'+size);}try{await win.webContents.session.clearCache();}catch(e){console.error('Preview cache cleanup:',e.message);}notifyLibraryChanged();return result;}finally{mediaCache.unblock(records.map(a=>a.id));notifyLibraryChanged();}
   }
