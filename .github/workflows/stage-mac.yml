@@ -1,0 +1,43 @@
+name: Build and stage 1.1.29 Apple Silicon DMG
+on:
+  push:
+    branches: [codex/stage-mac26-1.1.29]
+permissions:
+  contents: write
+jobs:
+  package:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: 1d79c06cb6071900700e46ad95fbdbe9d549cd7c
+          persist-credentials: false
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 24
+      - name: Build and verify Apple Silicon app and disk image
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          npm ci --ignore-scripts
+          node node_modules/electron/install.js
+          npm run build:mac
+          npm run package:mac -- --stage-only
+          hdiutil verify dist/releases/1.1.29/*.dmg
+          mount="$RUNNER_TEMP/canvas-image"
+          mkdir "$mount"
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount" dist/releases/1.1.29/*.dmg
+          trap 'hdiutil detach "$mount"' EXIT
+          app="$mount/Canvas Pro.app"
+          diff -qr chrome-extension "$app/Contents/Resources/app/chrome-extension"
+          node tests/release-package.cjs "$app" dist/releases/1.1.29/*.zip
+          node tests/packaged-launch.cjs "$app"
+          shasum -a 256 dist/releases/1.1.29/*.dmg
+      - name: Upload only the verified DMG for local manifest signing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          test "$(gh release view v1.1.29 --json isDraft --jq .isDraft)" = true
+          gh release upload v1.1.29 dist/releases/1.1.29/*.dmg
