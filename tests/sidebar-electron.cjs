@@ -56,6 +56,57 @@ async function assertSidebarAlignment() {
     assert.ok(layout.bottom <= layout.viewport, 'Sidebar footer must fit in the window');
   }
 }
+async function checkSettingsSidebar() {
+  await run("$('#show-settings').click()");
+  await until(()=>run("$('#settings-dialog').open"));
+  await pause(250);
+  for (const size of [28, 40, 32]) {
+    const layout = await run(`(()=>{
+      const style = document.body.style;
+      if (${size} === 32) style.removeProperty('--sb-row');
+      else style.setProperty('--sb-row', '${size}px');
+      const rect = (selector, root = document) => root.querySelector(selector).getBoundingClientRect();
+      const midY = selector => rect(selector).top + rect(selector).height / 2;
+      const groups = [...document.querySelectorAll('.settings-nav-group')];
+      const items = [...document.querySelectorAll('.settings-nav-item')];
+      return {
+        search: [rect('.settings-search-icon').left, rect('#settings-search').left, rect('.settings-search').height],
+        rows: items.map(item => [rect('.settings-nav-icon', item).left,
+          rect('.settings-nav-label', item).left, item.getBoundingClientRect().height]),
+        titles: groups.map(group => rect('.settings-nav-title', group).left),
+        gaps: items.filter(item => item.previousElementSibling.matches('button')).map(item =>
+          item.getBoundingClientRect().top - item.previousElementSibling.getBoundingClientRect().bottom),
+        sections: groups.slice(1).map(group =>
+          group.getBoundingClientRect().top - group.previousElementSibling.getBoundingClientRect().bottom),
+        centers: ['.settings-search','#settings-title','#settings-close'].map(selector => midY(selector)),
+        first: rect('.settings-nav-title').top
+      };
+    })()`);
+    assert.equal(layout.search[2], size);
+    assert.ok(layout.rows.length > 0);
+    for (const row of layout.rows) assert.deepEqual(row, layout.search, 'Settings icons, labels and row height');
+    for (const left of layout.titles) assert.equal(left, layout.search[0]);
+    for (const gap of layout.gaps) assert.equal(gap, 0);
+    for (const gap of layout.sections) assert.equal(gap, size / 2);
+    for (const y of layout.centers) assert.ok(Math.abs(y - layout.centers[0]) < 0.1);
+    if (size === 32) {
+      const filtered = await run(`(()=>{
+        const search = $('#settings-search');
+        search.focus();
+        search.value = 'Search & models';
+        search.dispatchEvent(new Event('input'));
+        return document.querySelector('.settings-nav-group:not([hidden]) .settings-nav-title').getBoundingClientRect().top;
+      })()`);
+      assert.equal(filtered, layout.first, 'Filtering should leave no space for hidden groups');
+    }
+  }
+  key('Enter');
+  await until(()=>run("document.activeElement.id==='settings-title'"));
+  assert.equal(await run("$('.settings-nav-item[aria-current=true]').dataset.settingsPane"), 'search-models');
+  await run("$('#settings-close').click()");
+  await until(()=>run("!$('#settings-dialog').open"));
+  console.log('SETTINGS_SIDEBAR_LAYOUT_SEARCH_KEYBOARD_OK');
+}
 (async()=>{
   await app.whenReady();
   win = global.assetTestWindow;
@@ -77,6 +128,7 @@ async function assertSidebarAlignment() {
   await run("api.addFolder('Alignment Collection').then(()=>api.canvasCreate('Alignment Canvas')).then(refreshCurrent)");
   await until(()=>run("!!$('#folders button') && !!$('#canvas-navigation button')"));
   await assertSidebarAlignment();
+  await checkSettingsSidebar();
   const initial = await run("$('.sidebar-active-pill').style.transform");
   await run("$('#navigation button:nth-child(2)').click()");
   await until(()=>run("view==='favorites' && $('.sidebar-active-pill').style.transform!=="+JSON.stringify(initial)));
@@ -171,6 +223,7 @@ async function assertSidebarAlignment() {
   assert.ok(duration.split(',').every(value=>parseFloat(value)<.002));
   assert.notEqual(await run("getComputedStyle($('.sidebar-active-pill')).backgroundColor"),'rgba(0, 0, 0, 0)');
   console.log('SIDEBAR_LIGHT_MODE_REDUCED_MOTION_OK');
+  await checkSettingsSidebar();
   app.quit();
 })().catch(error=>{console.error(error);app.exit(1)});
 app.on('will-quit',()=>fs.rmSync(profile,{recursive:true,force:true,maxRetries:3}));

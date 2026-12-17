@@ -2080,26 +2080,25 @@ body.hide-file-names #preview-file-name { display: none; }
   position: relative;
   display: flex;
   align-items: center;
-  gap: 6px;
-  height: 30px;
-  margin: 12px 12px 8px;
-  padding: 0 8px;
+  gap: var(--sb-gap);
+  flex: none;
+  height: var(--sb-row);
+  margin: var(--sb-pad);
+  padding-inline: calc(var(--sb-inset) - 1px);
   border: 1px solid transparent;
-  border-radius: 7px;
+  border-radius: var(--sb-radius);
   background: var(--fill-active);
+}
+.settings-sidebar :is(.settings-search-icon, .settings-nav-icon, .sf-symbol) {
+  width: var(--sb-icon);
+  height: var(--sb-icon);
 }
 .settings-search-icon {
   display: grid;
   place-items: center;
   flex: none;
-  width: 15px;
-  height: 15px;
   color: #8d8d8d;
   pointer-events: none;
-}
-.settings-search-icon .sf-symbol {
-  width: 15px;
-  height: 15px;
 }
 .settings-search:focus-within {
   border-color: var(--line-field);
@@ -2109,7 +2108,7 @@ body.hide-file-names #preview-file-name { display: none; }
   flex: 1;
   min-width: 0;
   width: 100%;
-  height: 28px;
+  height: 100%;
   margin: 0;
   padding: 0;
   border: 0;
@@ -2117,7 +2116,7 @@ body.hide-file-names #preview-file-name { display: none; }
   background: transparent;
   color: var(--text);
   font: 12px var(--settings-font);
-  line-height: 28px;
+  line-height: normal;
   outline: none;
 }
 .settings-search input:focus,
@@ -2134,22 +2133,22 @@ body.light-mode .settings-search input:focus-visible {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 0 10px 12px;
+  padding: var(--sb-pad);
   display: flex;
   flex-direction: column;
-  gap: 0;
+  gap: var(--sb-section);
 }
 .settings-nav-group {
   display: flex;
   flex-direction: column;
-  gap: 3px;
-}
-.settings-nav-group + .settings-nav-group {
-  margin-top: 20px;
+  flex: none;
+  gap: 0;
 }
 .settings-nav-title {
-  margin: 14px 8px 6px;
-  padding: 0;
+  display: flex;
+  align-items: center;
+  min-height: calc(var(--sb-row) - var(--sb-pad));
+  margin-inline: var(--sb-inset);
   font-size: 11px;
   font-weight: 600;
   line-height: 1.6;
@@ -2158,13 +2157,13 @@ body.light-mode .settings-search input:focus-visible {
 .settings-nav-item {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--sb-gap);
   width: 100%;
-  min-height: 32px;
-  padding: 5px 8px;
+  min-height: var(--sb-row);
+  padding: 0 var(--sb-inset);
   margin-inline: 0;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--sb-radius);
   background: transparent;
   color: var(--text);
   font: 13px/1.35 var(--settings-font);
@@ -2185,14 +2184,8 @@ body.light-mode .settings-search input:focus-visible {
 .settings-nav-icon {
   display: grid;
   place-items: center;
-  width: 15px;
-  height: 15px;
   flex: none;
   color: var(--muted);
-}
-.settings-nav-icon .sf-symbol {
-  width: 15px;
-  height: 15px;
 }
 
 .settings-body {
@@ -2207,10 +2200,9 @@ body.light-mode .settings-search input:focus-visible {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  min-height: 54px;
+  min-height: var(--sb-band);
   flex: none;
-  padding: 10px 24px;
-  border-bottom: 1px solid var(--settings-line);
+  padding: var(--sb-pad) var(--sb-pad) var(--sb-pad) var(--ui-panel-inset);
   -webkit-app-region: drag;
 }
 .settings-header h2 {
@@ -2222,11 +2214,11 @@ body.light-mode .settings-search input:focus-visible {
 .settings-close {
   display: grid;
   place-items: center;
-  width: 26px;
-  height: 26px;
+  width: var(--sb-row);
+  height: var(--sb-row);
   padding: 0;
   border: 0;
-  border-radius: 50%;
+  border-radius: var(--sb-radius);
   background: #ffffff14;
   color: var(--text);
   font-size: 11px;

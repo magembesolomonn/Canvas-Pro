@@ -335,10 +335,7 @@ body.light-mode .settings-dialog {
 .settings-dialog .settings-sidebar .settings-nav-item.active { background: var(--settings-selected); }
 .settings-dialog .settings-sidebar .settings-nav-item :is(.settings-nav-icon,.sf-symbol) { color: inherit; }
 .settings-dialog .settings-search {
-  height: var(--ui-control-height);
-  margin: var(--ui-row-inset);
   border-color: transparent;
-  border-radius: var(--ui-control-radius);
   background: var(--fill-hover);
 }
 body.light-mode .settings-dialog .settings-search {
@@ -347,21 +344,8 @@ body.light-mode .settings-dialog .settings-search {
 .settings-dialog .settings-search:focus-within {
   border-color: var(--focus);
 }
-.settings-dialog .settings-nav {
-  padding-inline: var(--ui-row-inset);
-}
-.settings-dialog .settings-nav-item {
-  min-height: var(--ui-control-height);
-  border-radius: var(--ui-control-radius);
-}
-.settings-dialog :is(.settings-header, .settings-scroll) {
-  padding-inline: var(--ui-panel-inset);
-}
-.settings-dialog .settings-header {
-  border-bottom: 0;
-  padding-top: 16px;
-}
 .settings-dialog .settings-scroll {
+  padding-inline: var(--ui-panel-inset);
   padding-top: 10px;
 }
 .settings-dialog .settings-card {
@@ -490,12 +474,6 @@ body.light-mode .settings-dialog .settings-search {
   border-radius: 10px;
 }
 
-.settings-dialog .settings-nav-group + .settings-nav-group {
-  margin-top: 12px;
-}
-.settings-dialog .settings-nav-title {
-  margin-block: 8px 4px;
-}
 .settings-dialog .settings-section-label {
   padding-inline: 0;
   font-size: 16px;
