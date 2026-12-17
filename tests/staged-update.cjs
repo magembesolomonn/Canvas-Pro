@@ -170,7 +170,7 @@ async function main() {
   }
   initial=runApp(19324);
   debuggerConnection=await attach(19324);
-  const {evaluate}=debuggerConnection;
+  const evaluate=expression=>debuggerConnection.evaluate(expression);
   assert.equal(await evaluate('api.appVersion()'),baseline);
   const seeded=await evaluate(`(async()=>{
     await api.addFolder(${JSON.stringify(collection)});
@@ -189,7 +189,22 @@ async function main() {
   assert.equal(fs.realpathSync(seeded.root),fs.realpathSync(path.join(profile,'Library')));
   fs.writeFileSync(path.join(profile,'libraries.json'),JSON.stringify({root:seeded.root,recent:[seeded.root]}));
   console.log('SEEDED_TEST_LIBRARY',seeded.fileId,seeded.boardId);
-  await evaluate("SettingsUI.open('about'); $('#settings-check-updates').click(); true");
+  if (live) {
+    debuggerConnection.close();
+    initial.kill();
+    await until('the fixture process to exit',()=>initial.exitCode!==null||initial.signalCode!==null);
+    delete env.ASSET_TEST_MODE;
+    initial=runApp(19326);
+    debuggerConnection=await attach(19326);
+    assert.equal(await evaluate('api.appVersion()'),baseline);
+    await until('automatic update detection',()=>evaluate(`!$('#sidebar-update').hidden &&
+      SettingsUI.installableUpdateVersion===${JSON.stringify(version)}`),180000);
+    console.log('AUTOMATIC_UPDATE_DETECTED',baseline,version);
+    await evaluate("$('#sidebar-update').click(); true");
+    assert.ok(await evaluate("$('#settings-dialog').open && SettingsUI.currentPane==='about'"));
+  } else {
+    await evaluate("SettingsUI.open('about'); $('#settings-check-updates').click(); true");
+  }
   await until('the Settings update offer',()=>evaluate(`$('#settings-check-updates').textContent.includes(${JSON.stringify(version)}) && !$('#settings-check-updates').disabled`),90000);
   console.log('SIGNED_UPDATE_OFFERED');
   await evaluate("$('#settings-check-updates').click(); true");
@@ -259,7 +274,7 @@ process.on('beforeExit',()=>{
 });
 main().then(()=>{verified=true;}).catch(error=>{
   console.error(error);
-  for(const port of [19324,19325]){
+  for(const port of [19324,19325,19326]){
     const log=path.join(root,'app-'+port+'.log');
     if(fs.existsSync(log))console.error(fs.readFileSync(log,'utf8').slice(-4000));
   }
