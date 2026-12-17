@@ -8,6 +8,11 @@ const os = require('node:os');
 const {version} = require('../package.json');
 const {names, verify} = require('../scripts/release-manifest.cjs');
 assert.equal(process.env.GITHUB_ACTIONS, 'true', 'Use only on a disposable Actions runner');
+const {compareVersions, parseChecksums, verifyUpdateSignature, RELEASE_API} = require('../electron/updater.cjs');
+const baseline = process.env.BASELINE_VERSION;
+const live = process.env.LIVE_UPDATE === 'true';
+assert.match(baseline, /^\d+\.\d+\.\d+$/);
+assert.ok(compareVersions(baseline, version) < 0);
 const packages = path.resolve('packages');
 const root = fs.mkdtempSync(path.join(process.env.RUNNER_TEMP, 'update-'));
 const install = process.platform === 'darwin'
@@ -26,7 +31,7 @@ const installedPackage = mac
 const file = path.join(root,'Update library fixture.txt');
 const contents = 'Canvas Pro in-app update persistence fixture\n';
 const collection = 'Update Test Collection';
-const notes = 'This note was saved in Canvas Pro 0.0.1.';
+const notes = `This note was saved in Canvas Pro ${baseline}.`;
 const tags = ['update-persistence'];
 const wait = ms => new Promise(resolve=>setTimeout(resolve,ms));
 fs.mkdirSync(profile,{recursive:true});
@@ -106,25 +111,22 @@ function appPids() {
   return output.trim().split(/\s+/).map(Number).filter(Boolean);
 }
 
-let initial, current, debuggerConnection;
-async function main() {
-  await verify(packages);
-  assert(!fs.existsSync(install));
-  if (mac) {
-    const mount = path.join(root, 'image');
-    fs.mkdirSync(mount);
-    fs.mkdirSync(path.dirname(install), {recursive:true});
-    execFileSync('hdiutil', ['attach','-readonly','-nobrowse','-mountpoint',mount,path.join(packages,names[0])]);
-    try { execFileSync('ditto', [path.join(mount,'Canvas Pro.app'), install]); }
-    finally { execFileSync('hdiutil', ['detach',mount]); }
-  } else {
-    execFileSync(path.join(packages,names[1]), ['/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/DIR='+install]);
-  }
-  assert.equal(installedVersion(),version);
+async function verifiedInstaller() {
+  const name = `Canvas-Pro-${baseline}-${mac ? 'apple-silicon.dmg' : 'windows-x64.exe'}`;
+  const installer = path.resolve('baseline',name);
+  const sums = fs.readFileSync('baseline/SHA256SUMS.txt');
+  assert.ok(verifyUpdateSignature(sums,fs.readFileSync('baseline/update.sig')), 'Invalid baseline signature');
+  const hash = require('node:crypto').createHash('sha256');
+  for await (const chunk of fs.createReadStream(installer)) hash.update(chunk);
+  assert.equal(hash.digest('hex'), parseChecksums(sums).get(name), 'Baseline checksum mismatch');
+  console.log('VERIFIED_BASELINE', name, live ? 'public feed' : 'staged feed');
+  return installer;
+}
+
+async function serveCandidate(served) {
   await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
   const base = 'http://127.0.0.1:' + server.address().port;
   const files = [...names, 'SHA256SUMS.txt', 'update.sig'];
-  const served = new Set();
   server.on('request',(request,response)=>{
     if (request.url === '/latest') {
       const assets = files.map(name => ({
@@ -140,17 +142,36 @@ async function main() {
     response.setHeader('Content-Length',fs.statSync(file).size);
     fs.createReadStream(file).pipe(response);
   });
+  return base + '/latest';
+}
+
+let initial, current, debuggerConnection;
+async function main() {
+  if (!live) await verify(packages);
+  const installer = await verifiedInstaller();
+  assert(!fs.existsSync(install));
+  if (mac) {
+    const mount = path.join(root, 'image');
+    fs.mkdirSync(mount);
+    fs.mkdirSync(path.dirname(install), {recursive:true});
+    execFileSync('hdiutil', ['attach','-readonly','-nobrowse','-mountpoint',mount,installer]);
+    try { execFileSync('ditto', [path.join(mount,'Canvas Pro.app'), install]); }
+    finally { execFileSync('hdiutil', ['detach',mount]); }
+  } else {
+    execFileSync(installer, ['/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/DIR='+install]);
+  }
+  assert.equal(installedVersion(),baseline);
   const updater = path.join(path.dirname(installedPackage),'electron/updater.cjs');
-  const original = fs.readFileSync(updater,'utf8');
-  const endpoint = require('../electron/updater.cjs').RELEASE_API;
-  assert(original.includes(endpoint));
-  fs.writeFileSync(updater, original.replace(endpoint,base+'/latest'));
-  fs.writeFileSync(installedPackage,JSON.stringify({...JSON.parse(fs.readFileSync(installedPackage)),version:'0.0.1'}));
-  assert.equal(installedVersion(),'0.0.1');
+  const served = new Set();
+  if (!live) {
+    const source = fs.readFileSync(updater,'utf8');
+    assert(source.includes(RELEASE_API));
+    fs.writeFileSync(updater, source.replace(RELEASE_API,await serveCandidate(served)));
+  }
   initial=runApp(19324);
   debuggerConnection=await attach(19324);
   const {evaluate}=debuggerConnection;
-  assert.equal(await evaluate('api.appVersion()'),'0.0.1');
+  assert.equal(await evaluate('api.appVersion()'),baseline);
   const seeded=await evaluate(`(async()=>{
     await api.addFolder(${JSON.stringify(collection)});
     const result=await api.importPaths([${JSON.stringify(file)}],${JSON.stringify(collection)});
@@ -164,7 +185,7 @@ async function main() {
     const saved=(await api.canvasGet(board.id)).items;
     return {fileId,boardId:board.id,root:library.root,itemId:saved[0]?.id};
   })()`);
-  assert.ok(seeded.itemId,'The 0.0.1 canvas item was not saved');
+  assert.ok(seeded.itemId,'The baseline canvas item was not saved');
   assert.equal(fs.realpathSync(seeded.root),fs.realpathSync(path.join(profile,'Library')));
   fs.writeFileSync(path.join(profile,'libraries.json'),JSON.stringify({root:seeded.root,recent:[seeded.root]}));
   console.log('SEEDED_TEST_LIBRARY',seeded.fileId,seeded.boardId);
@@ -214,8 +235,9 @@ async function main() {
       canvasName:canvas.name};
   })()`);
   assert.equal(reopened.version,version);
-  assert.equal(fs.readFileSync(updater,'utf8'),original);
-  for (const file of ['SHA256SUMS.txt','update.sig',names[mac?0:1]]) assert(served.has(file),file);
+  console.log('UPGRADE_VERIFIED',process.platform,baseline,'->',reopened.version);
+  assert.equal(fs.readFileSync(updater,'utf8'),fs.readFileSync(require.resolve('../electron/updater.cjs'),'utf8'));
+  if (!live) for (const file of ['SHA256SUMS.txt','update.sig',names[mac?0:1]]) assert(served.has(file),file);
   assert.equal(fs.realpathSync(reopened.root),fs.realpathSync(seeded.root));
   assert.deepEqual(reopened.contents, {text:contents, truncated:false});
   const originalFile = path.join(reopened.root, reopened.record.stored);
