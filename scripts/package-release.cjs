@@ -5,8 +5,9 @@ const crypto = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 if (process.platform !== 'darwin') throw new Error('Package this release on macOS.');
 const root = path.resolve(__dirname, '..');
+const stageOnly = process.argv.includes('--stage-only');
 const updateKey = process.env.CANVAS_UPDATE_KEY || process.argv[3] || path.join(root, 'audits/update-signing.key');
-if (!fs.existsSync(updateKey) || !fs.statSync(updateKey).isFile())
+if (!stageOnly && (!fs.existsSync(updateKey) || !fs.statSync(updateKey).isFile()))
   throw new Error('Update signing key not found: ' + updateKey + '. Set CANVAS_UPDATE_KEY to an Ed25519 private key path, or pass the path as the second argument, before packaging.');
 const pkg = require(path.join(root, 'package.json'));
 const manifest = require(path.join(root, 'chrome-extension/manifest.json'));
@@ -60,7 +61,7 @@ const dmg = path.join(release, 'Canvas-Pro-' + pkg.version + '-apple-silicon.dmg
 const zip = path.join(release, 'Canvas-Pro-Capture-' + manifest.version + '.zip');
 if ([dmg, zip].some(file => fs.existsSync(file))) throw new Error('Release files already exist; move them aside before rebuilding.');
 fs.mkdirSync(release, { recursive: true });
-const instructions = `CANVAS PRO ${pkg.version} — APPLE SILICON TEST BUILD
+const instructions = `CANVAS PRO ${pkg.version} — APPLE SILICON
 
 App: ${pkg.version}. Extension: ${manifest.version}.
 Requires an Apple Silicon Mac (M1 or newer), macOS 13 or later.
@@ -70,7 +71,7 @@ INSTALL THE APP
 1. Quit any running Canvas Pro instance.
 2. Open the DMG and drag Canvas Pro.app onto Applications.
 3. Eject the disk image. Open Canvas Pro from Applications.
-4. If macOS blocks this known test build, use System Settings → Privacy & Security → Open Anyway after attempting to open it. Approve only the build you intended to test.
+4. If macOS blocks this build, use System Settings → Privacy & Security → Open Anyway after attempting to open it. Approve only the build you intended to install.
 Apple's instructions: https://support.apple.com/en-gb/102445
 
 LIBRARIES
@@ -94,7 +95,7 @@ QUICK TEST
 - Quit/reopen, then copy the closed disposable library and open the copy; verify files, tags, collections and canvas layouts.
 
 UPDATES
-Canvas Pro updates itself. Open Settings → About → Check for Updates: the app reads the latest public release from GitHub, shows the download progress, verifies the SHA-256 checksum, replaces the app in Applications and reopens the new version. Automatic updates need the app to live in Applications — not on the DMG and not in a development build. Your library is never changed. For an extension update, reload the app-managed extension on chrome://extensions, or replace the files in the folder you loaded from the ZIP and then click Reload.
+Open Settings → About → Check for Updates. Automatic installation requires a release with a signed checksum manifest and Canvas Pro installed in Applications. For a manual update, quit Canvas Pro and replace the app in Applications. Your library stays in its current location. For an extension update, reload the app-managed extension on chrome://extensions, or replace the files in the folder you loaded from the ZIP and then click Reload.
 `;
 fs.writeFileSync(path.join(release, 'START HERE.txt'), instructions);
 const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'canvas-dmg-stage-'));
@@ -108,6 +109,10 @@ execFileSync('/usr/bin/zip', ['-q', '-X', '-r', zip, '.', '-x', '*/.DS_Store', '
 const sums = [dmg, zip].map(file => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex') + '  ' + path.basename(file));
 const sumsFile = path.join(release, 'SHA256SUMS.txt');
 fs.writeFileSync(sumsFile, sums.join('\n') + '\n');
+if (stageOnly) {
+  console.log('Packages staged. Finalize the checksums and update signature after adding the Windows installer.');
+  process.exit(0);
+}
 execFileSync(process.execPath, [path.join(root, 'scripts/sign-update.cjs'), sumsFile, updateKey], { stdio: 'inherit' });
 fs.copyFileSync(zip, path.join(root, 'Canvas Pro Capture.zip'));
 console.log('Release ready: ' + release);
