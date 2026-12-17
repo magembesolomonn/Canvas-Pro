@@ -1,7 +1,7 @@
 const crypto = require('node:crypto');
 
 const PUBLIC_KEY = `-----BEGIN PUBLIC KEY-----
-MCowBQYDK2VwAyEAJRjf09uwYrItAyDum+EbuDpINoBEnQUfu7/zi1TeZY4=
+MCowBQYDK2VwAyEAcOEt0HW9eYlangB4T93w0thkXdcJdr1gOtDla4XUOU0=
 -----END PUBLIC KEY-----
 `;
 
