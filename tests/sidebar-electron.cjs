@@ -1,7 +1,11 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const {app,nativeTheme} = require('electron');
-const profile = fs.mkdtempSync('/private/tmp/canvas-sidebar-');
+const path = require('node:path');
+const {tmpdir} = require('node:os');
+const windows = process.platform === 'win32';
+const shortcut = [windows ? 'control' : 'meta'];
+const profile = fs.mkdtempSync(path.join(tmpdir(), 'canvas-sidebar-'));
 process.env.ASSET_TEST_MODE = '1';
 process.env.AGAGWU_DATA_DIR = profile;
 require('../electron/main.cjs');
@@ -18,17 +22,47 @@ function key(keyCode,modifiers=[]) {
   win.webContents.sendInputEvent({type:'keyUp',keyCode,modifiers});
 }
 async function assertSidebarAlignment() {
-  const rows = await run(`['#import-menu-button','#navigation button','#folders button','#canvas-navigation button','#show-settings'].map(selector=>{
-    const row=document.querySelector(selector);
-    return {selector,leftEdges:[row,...[...row.children].slice(0,2)].map(node=>node.getBoundingClientRect().left)};
-  })`);
-  for (const {selector,leftEdges} of rows.slice(1)) assert.deepEqual(leftEdges,rows[0].leftEdges,selector);
+  for (const size of [28, 40, 32]) {
+    const layout = await run(`(()=>{
+      const style = document.body.style;
+      if (${size} === 32) style.removeProperty('--sb-row');
+      else style.setProperty('--sb-row', '${size}px');
+      const rect = selector => document.querySelector(selector).getBoundingClientRect();
+      const centerX = r => r.left + r.width / 2;
+      const centerY = r => r.top + r.height / 2;
+      const sidebar = rect('.sidebar');
+      const first = rect('#navigation button');
+      const icon = rect('#navigation button > :first-child');
+      const right = sidebar.left + sidebar.right - centerX(icon);
+      const rows = ['#import-menu-button','#navigation button','#folders button','#canvas-navigation button','#show-settings'];
+      const actions = ['#toggle-sidebar','.section-add','#navigation .badge','#folders .badge'];
+      if (!document.body.classList.contains('windows')) actions.push('.sidebar-import-chevron');
+      return {
+        rows: rows.map(selector => [rect(selector).left, centerX(rect(selector + ' > :first-child')),
+          rect(selector + ' > :nth-child(2)').left, rect(selector).height]),
+        right, actions: actions.map(selector => centerX(rect(selector))),
+        heading: rect('.sidebar-section summary > span').left, icon: icon.left,
+        gap: rect('#navigation button:nth-child(2)').top - first.bottom,
+        toolbar: centerY(rect('.library-header')), toggle: centerY(rect('#toggle-sidebar')),
+        bottom: sidebar.bottom, viewport: innerHeight
+      };
+    })()`);
+    for (const row of layout.rows) assert.deepEqual(row, layout.rows[0], 'Leading icons and labels');
+    assert.equal(layout.rows[0][3], size);
+    for (const x of layout.actions) assert.equal(x, layout.right, 'Trailing controls');
+    assert.equal(layout.heading, layout.icon);
+    assert.equal(layout.gap, 0);
+    assert.equal(layout.toggle, layout.toolbar);
+    assert.ok(layout.bottom <= layout.viewport, 'Sidebar footer must fit in the window');
+  }
 }
 (async()=>{
   await app.whenReady();
   win = global.assetTestWindow;
   win.webContents.setBackgroundThrottling(false);
+  win.setSize(1280, 800);
   if(win.webContents.isLoading()) await new Promise(resolve=>win.webContents.once('did-finish-load',resolve));
+  nativeTheme.themeSource = 'dark';
   await until(()=>run("!!$('#navigation button') && !$('.sidebar-active-pill').hidden"));
   const keyboardRow=await run(`(()=>{
     const rows=[...$('#navigation').querySelectorAll('button')];
@@ -51,7 +85,7 @@ async function assertSidebarAlignment() {
   await run("$('.sidebar').dispatchEvent(new PointerEvent('pointerleave'))");
   await until(()=>run("$('.sidebar-hover-pill').hidden"));
   await run("$('#gallery').focus()");
-  key('B',['meta']);
+  key('B',shortcut);
   await until(()=>run("document.body.classList.contains('hide-sidebar')"));
   await pause(240);
   assert.equal(await run("$('main').getBoundingClientRect().left"),0);
@@ -61,13 +95,13 @@ async function assertSidebarAlignment() {
   await run("$('#show-sidebar').click()");
   await until(()=>run("!document.body.classList.contains('hide-sidebar')"));
   await pause(240);
-  key('B',['meta']);
+  key('B',shortcut);
   await until(()=>run("document.body.classList.contains('hide-sidebar') && $('.sidebar').inert"));
-  key('B',['meta']);
+  key('B',shortcut);
   await until(()=>run("!document.body.classList.contains('hide-sidebar') && !$('.sidebar').inert"));
-  key('S',['meta']);
+  key('S',shortcut);
   await until(()=>run("document.body.classList.contains('hide-sidebar') && $('.sidebar').inert"));
-  key('S',['meta']);
+  key('S',shortcut);
   await until(()=>run("!document.body.classList.contains('hide-sidebar') && !$('.sidebar').inert"));
   await pause(240);
   await run("$('[data-section=collections] > summary').click()");
@@ -75,9 +109,9 @@ async function assertSidebarAlignment() {
   assert.equal(await run("$('[data-section=collections]').open"),true,'Collections section must stay open');
   assert.equal(await run("localStorage.getItem('sidebar-section-collections')"),null,'Section state is no longer stored');
   await run("$('#gallery').focus()");
-  key('B',['meta']);
+  key('B',shortcut);
   await until(()=>run("document.body.classList.contains('hide-sidebar') && $('[data-section=collections]').open"));
-  key('B',['meta']);
+  key('B',shortcut);
   await until(()=>run("!document.body.classList.contains('hide-sidebar') && $('[data-section=collections]').open"));
   await run("$('[data-section=collections] > summary').click()");
   await run("$('#add-folder').click()");
@@ -86,11 +120,11 @@ async function assertSidebarAlignment() {
   console.log('SIDEBAR_PILLS_FULL_HIDE_CMDS_SECTIONS_OK');
 
   await run("$('#gallery').focus()");
-  key('B',['meta']);
+  key('B',shortcut);
   await until(()=>run("document.body.classList.contains('hide-sidebar') && $('.sidebar').inert"));
   await pause(240);
   assert.equal(await run("$('.sidebar-active-pill').hidden"),true);
-  key('B',['meta']);
+  key('B',shortcut);
   await until(()=>run("!document.body.classList.contains('hide-sidebar')"));
   win.setSize(1000,800);
   await until(()=>run("matchMedia('(max-width:1040px)').matches && $('.sidebar').inert"));
@@ -106,10 +140,11 @@ async function assertSidebarAlignment() {
   await until(()=>run("document.activeElement.id==='import-folder'"));
   key('Escape');
   await until(()=>run("!$('#import-menu').matches(':popover-open') && document.activeElement.id==='import-menu-button' && document.body.classList.contains('sidebar-drawer-open')"));
-  fs.writeFileSync('/private/tmp/canvas-sidebar-drawer.png',(await win.webContents.capturePage()).toPNG());
+  fs.writeFileSync(path.join(tmpdir(), 'canvas-sidebar-drawer.png'),(await win.webContents.capturePage()).toPNG());
   await run("$('#show-settings').focus()");
   key('Tab');
-  await until(()=>run("document.activeElement.id==='toggle-sidebar'"));
+  const firstControl = windows ? 'import-menu-button' : 'toggle-sidebar';
+  await until(async()=>await run("document.activeElement.id") === firstControl);
   key('Escape');
   await until(()=>run("$('.sidebar').inert && !$('main').inert"));
   await pause(120);
@@ -138,4 +173,4 @@ async function assertSidebarAlignment() {
   console.log('SIDEBAR_LIGHT_MODE_REDUCED_MOTION_OK');
   app.quit();
 })().catch(error=>{console.error(error);app.exit(1)});
-app.on('will-quit',()=>fs.rmSync(profile,{recursive:true,force:true}));
+app.on('will-quit',()=>fs.rmSync(profile,{recursive:true,force:true,maxRetries:3}));

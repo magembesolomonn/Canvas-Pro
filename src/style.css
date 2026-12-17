@@ -230,11 +230,9 @@ svg {
   flex: none;
   width: 24px;
   height: 24px;
-  margin-block: -3px;
-  margin-right: 4px;
   padding: 0;
   border: 0;
-  border-radius: 5px;
+  border-radius: var(--sb-radius);
   background: transparent;
   color: inherit;
 }
@@ -2742,8 +2740,8 @@ main {
   display: inline-flex;
 }
 .filter-bar {
-  height: 56px;
-  min-height: 56px;
+  height: var(--window-bar-height);
+  min-height: var(--window-bar-height);
   padding: 0 16px;
   display: flex;
   align-items: center;
@@ -5444,8 +5442,8 @@ body.light-mode .duplicate-thumb {
 }
 #canvas-navigation button > .sf-symbol,
 #canvas-navigation button > .emoji-icon {
-  flex: 0 0 var(--sidebar-row-icon-size);
-  min-width: var(--sidebar-row-icon-size);
+  flex: 0 0 var(--sb-icon);
+  min-width: var(--sb-icon);
   overflow: visible;
 }
 nav .sf-symbol {
