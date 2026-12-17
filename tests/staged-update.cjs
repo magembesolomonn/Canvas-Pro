@@ -197,8 +197,24 @@ async function main() {
     initial=runApp(19326);
     debuggerConnection=await attach(19326);
     assert.equal(await evaluate('api.appVersion()'),baseline);
-    await until('automatic update detection',()=>evaluate(`!$('#sidebar-update').hidden &&
-      SettingsUI.installableUpdateVersion===${JSON.stringify(version)}`),180000);
+    let lastState;
+    await until('automatic update detection',async()=>{
+      const state=await evaluate(`({
+        hidden:$('#sidebar-update').hidden,
+        version:SettingsUI.installableUpdateVersion,
+        checking:!!SettingsUI.updateCheckInFlight,
+        status:$('#settings-update-status').textContent
+      })`);
+      if (JSON.stringify(state)!==lastState) {
+        lastState=JSON.stringify(state);
+        console.log('BACKGROUND_CHECK',lastState);
+      }
+      return !state.hidden && state.version===version;
+    },180000).catch(async error=>{
+      const result=await evaluate('api.updateCheck(true)');
+      console.log('BACKGROUND_RETRY',result?.version,result?.reason);
+      throw error;
+    });
     console.log('AUTOMATIC_UPDATE_DETECTED',baseline,version);
     await evaluate("$('#sidebar-update').click(); true");
     assert.ok(await evaluate("$('#settings-dialog').open && SettingsUI.currentPane==='about'"));
