@@ -217,7 +217,9 @@ async function main() {
   assert.equal(fs.readFileSync(updater,'utf8'),original);
   for (const file of ['SHA256SUMS.txt','update.sig',names[mac?0:1]]) assert(served.has(file),file);
   assert.equal(fs.realpathSync(reopened.root),fs.realpathSync(seeded.root));
-  assert.equal(reopened.contents,contents);
+  assert.deepEqual(reopened.contents, {text:contents, truncated:false});
+  const originalFile = path.join(reopened.root, reopened.record.stored);
+  assert.deepEqual(fs.readFileSync(originalFile), Buffer.from(contents));
   assert.deepEqual(reopened.record.tags,tags);
   assert.deepEqual(reopened.record.folders,[collection]);
   assert.equal(reopened.record.notes,notes);
