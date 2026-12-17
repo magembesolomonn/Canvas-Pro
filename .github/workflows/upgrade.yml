@@ -7,6 +7,13 @@ on:
         description: Published version to upgrade to the current public release
         type: string
         required: true
+      discovery:
+        description: How the installed app finds the update
+        type: choice
+        options:
+          - background
+          - settings
+        default: background
 permissions:
   contents: read
 jobs:
@@ -48,4 +55,5 @@ jobs:
           path: packages
       - run: node tests/staged-update.cjs
         env:
+          DISCOVERY: ${{ inputs.discovery }}
           LIVE_UPDATE: ${{ inputs.from_version != '' }}

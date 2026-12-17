@@ -197,6 +197,8 @@ async function main() {
     initial=runApp(19326);
     debuggerConnection=await attach(19326);
     assert.equal(await evaluate('api.appVersion()'),baseline);
+  }
+  if (live && process.env.DISCOVERY!=='settings') {
     let lastState;
     await until('automatic update detection',async()=>{
       const state=await evaluate(`({
@@ -219,7 +221,12 @@ async function main() {
     await evaluate("$('#sidebar-update').click(); true");
     assert.ok(await evaluate("$('#settings-dialog').open && SettingsUI.currentPane==='about'"));
   } else {
-    await evaluate("SettingsUI.open('about'); $('#settings-check-updates').click(); true");
+    console.log('SETTINGS_UPDATE_CHECK',baseline,version);
+    await evaluate("SettingsUI.open('about'); true");
+    await until('the startup update check to settle',()=>evaluate("!SettingsUI.updateCheckInFlight"));
+    if (!await evaluate('SettingsUI.installableUpdateVersion')) {
+      await evaluate("$('#settings-check-updates').click(); true");
+    }
   }
   await until('the Settings update offer',()=>evaluate(`$('#settings-check-updates').textContent.includes(${JSON.stringify(version)}) && !$('#settings-check-updates').disabled`),90000);
   console.log('SIGNED_UPDATE_OFFERED');
