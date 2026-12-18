@@ -40,6 +40,7 @@ jobs:
           diff -qr chrome-extension "$app/Contents/Resources/app/chrome-extension"
           node tests/release-package.cjs "$app" dist/releases/*/*.zip
           node tests/packaged-launch.cjs "$app"
+          node tests/packaged-background-update.cjs "$app"
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: Canvas-Pro-Mac

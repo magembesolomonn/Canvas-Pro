@@ -842,8 +842,9 @@ app.whenReady().then(async () => {
   });
   ipcMain.handle('update-check',(event,background)=>{
     trusted(event);
-    if(background===true&&(!app.isPackaged||testMode))return null;
-    return getUpdater().check();
+    const client=getUpdater();
+    if(background===true&&(testMode||!client.isPackaged))return null;
+    return client.check();
   });
   ipcMain.handle('update-download',(event,version)=>{trusted(event);return getUpdater().download(version);});
   ipcMain.handle('update-install',(event,version)=>{trusted(event);return getUpdater().install(version);});
