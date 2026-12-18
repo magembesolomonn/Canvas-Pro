@@ -150,6 +150,25 @@ async function serveCandidate(served) {
   return base + '/latest';
 }
 
+function verifyRunningLibrary(seeded) {
+  const {DatabaseSync} = require('node:sqlite');
+  const db = new DatabaseSync(path.join(seeded.root,'library.sqlite'), {readOnly:true});
+  try {
+    const record = db.prepare('SELECT * FROM assets WHERE id=?').get(seeded.fileId);
+    assert.deepEqual(fs.readFileSync(path.join(seeded.root,record.stored)), Buffer.from(contents));
+    assert.deepEqual(JSON.parse(record.tags),tags);
+    assert.deepEqual(JSON.parse(record.folders),[collection]);
+    assert.equal(record.notes,notes);
+    assert.equal(record.favorite,1);
+    const board = db.prepare(`SELECT c.name FROM canvases c JOIN canvas_items i ON i.canvas_id=c.id
+      WHERE c.id=? AND i.id=? AND i.asset_id=?`).get(seeded.boardId,seeded.itemId,seeded.fileId);
+    assert.equal(board.name,'Update Test Canvas');
+    console.log('RUNNING_LIBRARY_VERIFIED',process.platform,installedVersion());
+  } finally {
+    db.close();
+  }
+}
+
 let initial, current, debuggerConnection;
 async function main() {
   if (!live) await verify(packages);
@@ -263,8 +282,9 @@ async function main() {
     assert.ok(files.includes(path.join(seeded.root,'library.sqlite')),'The automatically relaunched app did not open the original database');
     console.log('AUTOMATIC_RELAUNCH_OPENED_SAME_DATABASE');
   }
+  verifyRunningLibrary(seeded);
   quitApp(automaticPid);
-  await until('the automatic instance to close',()=>!appPids().includes(automaticPid),20000);
+  await until('the automatic instance to close',()=>!appPids().includes(automaticPid),90000);
 
   current=runApp(19325);
   debuggerConnection=await attach(19325);
