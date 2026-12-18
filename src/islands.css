@@ -499,7 +499,10 @@ body.windows .filter-bar.library-header {
   padding-right: calc(var(--gallery-pad) + var(--caption-inset));
 }
 body.windows > #inspector {
-  margin-top: max(var(--island-gap), var(--caption-height));
+  border-color: transparent;
+  border-top-width: max(1px, var(--caption-height) - var(--island-gap));
+  outline: 1px solid var(--island-line);
+  outline-offset: -1px;
 }
 body.windows .narrow-inspector-close {
   top: calc(14px + var(--caption-height));

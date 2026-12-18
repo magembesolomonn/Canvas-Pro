@@ -21,6 +21,50 @@ function key(keyCode,modifiers=[]) {
   win.webContents.sendInputEvent({type:'keyDown',keyCode,modifiers});
   win.webContents.sendInputEvent({type:'keyUp',keyCode,modifiers});
 }
+async function checkWindowsInspector() {
+  const layouts = await run(`(()=>{
+    const body = document.body;
+    const inspector = $('#inspector');
+    const hidden = body.classList.contains('hide-inspector');
+    const native = body.classList.contains('windows');
+    const probe = document.createElement('div');
+    probe.style.height = '200vh';
+    try {
+      body.classList.add('windows');
+      body.classList.remove('hide-inspector');
+      inspector.prepend(probe);
+      const heights = native ? [null, 40, 56, 72] : [40, 56, 72];
+      return heights.map(height=>{
+        if (height !== null) body.style.setProperty('--caption-height', height + 'px');
+        const sidebar = $('.sidebar').getBoundingClientRect();
+        const panel = inspector.getBoundingClientRect();
+        const caption = height ?? navigator.windowControlsOverlay.getTitlebarAreaRect().height;
+        inspector.scrollTop = 150;
+        const hit = document.elementFromPoint(panel.left + 40, caption - 2);
+        return {caption, top:panel.top, bottom:panel.bottom, sidebarTop:sidebar.top,
+          sidebarBottom:sidebar.bottom, scrollStart:panel.top + inspector.clientTop,
+          scrolled:inspector.scrollTop > 0, covered:hit === probe};
+      });
+    } finally {
+      probe.remove();
+      inspector.scrollTop = 0;
+      body.style.removeProperty('--caption-height');
+      body.classList.toggle('hide-inspector', hidden);
+      body.classList.toggle('windows', native);
+    }
+  })()`);
+  if (windows) {
+    assert.equal(layouts.length, 4, 'Windows must also test the native title bar');
+    assert.ok(layouts[0].caption > 0, 'Native caption buttons must be visible');
+    console.log('WINDOWS_INSPECTOR_LAYOUT', layouts[0]);
+  }
+  for (const layout of layouts) {
+    assert.equal(layout.top, layout.sidebarTop, 'Inspector and sidebar must start at the same height');
+    assert.equal(layout.bottom, layout.sidebarBottom);
+    assert.ok(layout.scrollStart >= layout.caption - 1, 'Window buttons must stay above the scrollable details');
+    assert.ok(layout.scrolled && !layout.covered);
+  }
+}
 async function assertSidebarAlignment() {
   for (const size of [28, 40, 32]) {
     const layout = await run(`(()=>{
@@ -115,6 +159,7 @@ async function checkSettingsSidebar() {
   if(win.webContents.isLoading()) await new Promise(resolve=>win.webContents.once('did-finish-load',resolve));
   nativeTheme.themeSource = 'dark';
   await until(()=>run("!!$('#navigation button') && !$('.sidebar-active-pill').hidden"));
+  await checkWindowsInspector();
   const keyboardRow=await run(`(()=>{
     const rows=[...$('#navigation').querySelectorAll('button')];
     rows[0].focus();
@@ -216,7 +261,8 @@ async function checkSettingsSidebar() {
   win.webContents.debugger.attach();
   await win.webContents.debugger.sendCommand('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
   nativeTheme.themeSource='light';
-  await until(()=>run("document.body.classList.contains('light-mode')"));
+  await until(()=>run("document.body.classList.contains('light-mode') && !matchMedia('(max-width:1040px)').matches"));
+  await checkWindowsInspector();
   await run("$('#navigation button:nth-child(2)').click()");
   await until(()=>run("view==='favorites'"));
   const duration=await run("getComputedStyle($('.sidebar-active-pill')).transitionDuration");
