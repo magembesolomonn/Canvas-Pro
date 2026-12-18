@@ -23,6 +23,11 @@ const binary = process.platform === 'darwin'
   : path.join(install, 'Canvas Pro.exe');
 const server = http.createServer();
 const mac = process.platform === 'darwin';
+const quitMacApp = require('./quit-mac-app.cjs');
+function quitApp(pid) {
+  if (mac) quitMacApp(pid);
+  else process.kill(pid, 'SIGTERM');
+}
 const profile = path.join(root, 'profile');
 const env = {...process.env, AGAGWU_DATA_DIR:profile, ASSET_TEST_MODE:'1', CANVAS_TEST_BROWSER_HOME:path.join(root,'browser-home')};
 const installedPackage = mac
@@ -191,7 +196,7 @@ async function main() {
   console.log('SEEDED_TEST_LIBRARY',seeded.fileId,seeded.boardId);
   if (live) {
     debuggerConnection.close();
-    initial.kill();
+    quitApp(initial.pid);
     await until('the fixture process to exit',()=>initial.exitCode!==null||initial.signalCode!==null);
     delete env.ASSET_TEST_MODE;
     initial=runApp(19326);
@@ -258,7 +263,7 @@ async function main() {
     assert.ok(files.includes(path.join(seeded.root,'library.sqlite')),'The automatically relaunched app did not open the original database');
     console.log('AUTOMATIC_RELAUNCH_OPENED_SAME_DATABASE');
   }
-  process.kill(automaticPid,'SIGTERM');
+  quitApp(automaticPid);
   await until('the automatic instance to close',()=>!appPids().includes(automaticPid),20000);
 
   current=runApp(19325);
@@ -305,6 +310,6 @@ main().then(()=>{verified=true;}).catch(error=>{
 }).finally(()=>{
   server.close();
   debuggerConnection?.close();
-  if(initial?.exitCode===null&&initial?.signalCode===null)initial.kill();
-  if(current?.exitCode===null&&current?.signalCode===null)current.kill();
+  if(initial?.exitCode===null&&initial?.signalCode===null)quitApp(initial.pid);
+  if(current?.exitCode===null&&current?.signalCode===null)quitApp(current.pid);
 });
