@@ -52,30 +52,33 @@ require('../electron/main.cjs');
  assert.ok(spacing.badgeRight<=spacing.sidebarRight,'The count badge overflows the sidebar');
 
  await run("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))");
+ win.webContents.debugger.attach();
+ await win.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled',{enabled:true});
  const drag=await run(`(()=>{
   const gallery=$('#gallery').getBoundingClientRect(),second=layout.positions[1];
   return {start:{x:Math.round(gallery.left+4),y:Math.round(gallery.top+4)},
    end:{x:Math.round(gallery.left+second.x+20),y:Math.round(gallery.top+second.y+20)}};
  })()`);
- const mouse=(type,point)=>win.webContents.sendInputEvent({type,...point,button:'left',clickCount:1,modifiers:type==='mouseUp'?[]:['leftButtonDown']});
- win.webContents.sendInputEvent({type:'mouseMove',...drag.start});
- await wait(50);
- mouse('mouseDown',drag.start);
- await wait(50);
- mouse('mouseMove',drag.end);
+ const mouse=(type,point,buttons)=>win.webContents.debugger.sendCommand('Input.dispatchMouseEvent',{
+  type,...point,buttons,button:type==='mouseMoved'?'none':'left',clickCount:type==='mouseMoved'?0:1
+ });
+ async function dragTo(point){
+  await mouse('mouseMoved',drag.start,0);
+  await mouse('mousePressed',drag.start,1);
+  await mouse('mouseMoved',point,1);
+ }
+ await dragTo(drag.end);
  await until(()=>run("!!$('.gallery-selection')&&selection.ids.size===2"),'drag across two cards');
- mouse('mouseUp',drag.end);
+ await mouse('mouseReleased',drag.end,0);
  await until(()=>run("!$('.gallery-selection')&&!!$('.selection-title')"),'drag selection inspector');
  assert.equal(await run("document.querySelectorAll('.card[aria-selected=true]').length"),2);
- win.webContents.sendInputEvent({type:'mouseMove',...drag.start});
- await wait(50);
- mouse('mouseDown',drag.start);
- await wait(50);
- mouse('mouseMove',{x:drag.start.x+40,y:drag.start.y+40});
- await until(()=>run("selection.ids.size===1"),'narrow drag');
+ const narrow={x:drag.start.x+40,y:drag.start.y+40};
+ await dragTo(narrow);
+ await until(()=>run("!!$('.gallery-selection')&&selection.ids.size===1"),'narrow drag');
  win.webContents.sendInputEvent({type:'keyDown',keyCode:'Escape'});
  await until(()=>run("!$('.gallery-selection')&&selection.ids.size===2"),'Escape restores selection');
- mouse('mouseUp',drag.start);
+ await mouse('mouseReleased',narrow,0);
+ win.webContents.debugger.detach();
  const galleryA11y=await run(`(()=>{
   const gallery=$('#gallery');
   select('${ids['Landscape.png']}');
