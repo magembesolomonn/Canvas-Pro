@@ -65,6 +65,7 @@ addEventListener('message',event=>{
   if(!value.query||!value.again)selection?.removeAllRanges();
   const found=value.query&&window.find(value.query,false,value.backwards,true,false,false,false);
   report('word-preview-results',value.query&&!found?'No matches':'');
+  ScrollAreas.documentMatches(document.scrollingElement,pages,value.query,(current,total)=>report('word-preview-results',current+' / '+total));
  }
 });
 

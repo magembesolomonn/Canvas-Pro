@@ -90,21 +90,8 @@ body.popup {
   max-height: 600px;
   padding: 12px 10px 10px;
   overflow-y: auto;
-  scrollbar-width: thin;
-}
 
-.popup-shell::-webkit-scrollbar {
-  width: 10px;
 }
-.popup-shell::-webkit-scrollbar-thumb {
-  background: var(--line-strong);
-  border: 3px solid var(--surface-app);
-  border-radius: 999px;
-}
-.popup-shell::-webkit-scrollbar-track {
-  background: transparent;
-}
-
 
 .popup-header {
   display: flex;

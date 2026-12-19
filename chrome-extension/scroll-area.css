@@ -1,0 +1,178 @@
+[data-scroll-managed] {
+  scrollbar-width: none;
+  scrollbar-gutter: auto;
+}
+[data-scroll-managed]::-webkit-scrollbar { display: none; }
+.overlay-scroll-probe {
+  position: fixed;
+  inset: -200px auto auto -200px;
+  width: 100px;
+  height: 100px;
+  visibility: hidden;
+  overflow: scroll;
+  scrollbar-width: auto;
+  pointer-events: none;
+}
+.overlay-scrollbar {
+  --scroll-ink: var(--text, CanvasText);
+  --scroll-mark: var(--item-selection, var(--focus, Highlight));
+  --scroll-lane: 16px;
+  position: fixed;
+  z-index: 45;
+  isolation: isolate;
+  box-sizing: border-box;
+  touch-action: none;
+  color: var(--scroll-ink);
+  pointer-events: auto;
+}
+.overlay-scrollbar[hidden], .overlay-scroll-detail[hidden], .overlay-scroll-bubble[hidden] { display: none !important; }
+.overlay-scroll-track,
+.overlay-scroll-thumb,
+.overlay-scroll-ink {
+  position: absolute;
+  pointer-events: none;
+}
+.overlay-scroll-track {
+  background: currentColor;
+  opacity: 0;
+  border-radius: 999px;
+  transition: opacity 150ms ease;
+}
+.overlay-scrollbar.vertical .overlay-scroll-track {
+  inset: 3px 3px 3px auto;
+  width: 8px;
+}
+.overlay-scrollbar.horizontal .overlay-scroll-track {
+  inset: auto 3px 3px;
+  height: 8px;
+}
+.overlay-scroll-thumb {
+  opacity: 0;
+  transform-origin: top left;
+  transition: opacity 200ms ease;
+}
+.overlay-scrollbar.shown .overlay-scroll-thumb { opacity: 1; }
+.overlay-scrollbar.vertical .overlay-scroll-thumb {
+  top: 3px;
+  right: 3px;
+  width: 8px;
+}
+.overlay-scrollbar.horizontal .overlay-scroll-thumb {
+  left: 3px;
+  bottom: 3px;
+  height: 8px;
+}
+.overlay-scroll-ink {
+  inset: 0;
+  border-radius: 999px;
+  background: currentColor;
+  opacity: .3;
+  transition: transform 150ms ease, opacity 150ms ease;
+}
+.overlay-scrollbar.always .overlay-scroll-ink { opacity: .4; }
+.overlay-scrollbar.vertical .overlay-scroll-ink { transform: scaleX(.5); transform-origin: right center; }
+.overlay-scrollbar.horizontal .overlay-scroll-ink { transform: scaleY(.5); transform-origin: center bottom; }
+.overlay-scrollbar:is(:hover,.dragging) .overlay-scroll-ink { transform: none; opacity: .5; }
+.overlay-scrollbar:is(:hover,.dragging) .overlay-scroll-track { opacity: .06; }
+.overlay-scrollbar.dragging .overlay-scroll-ink { opacity: .6; }
+.overlay-scroll-marks {
+  position: absolute;
+  inset: 3px 0;
+  pointer-events: none;
+}
+.horizontal .overlay-scroll-marks { display: none; }
+.overlay-scroll-mark {
+  position: absolute;
+  right: 1px;
+  height: 14px;
+  width: 16px;
+  transform: translateY(-50%);
+  cursor: pointer;
+  pointer-events: auto;
+  display: grid;
+  place-items: center end;
+}
+.overlay-scroll-mark::before {
+  content: '';
+  width: 12px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--scroll-mark);
+  opacity: .7;
+  transform-origin: right center;
+  transition: transform 150ms ease, opacity 150ms ease;
+}
+.overlay-scroll-mark.search.current::before { opacity: 1; }
+.overlay-scroll-mark.search:hover::before { transform: scaleX(1.33); }
+.overlay-scroll-mark.landmark {
+  width: 8px;
+  right: 13px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 180ms ease;
+}
+.overlay-scroll-mark.landmark::before { background: currentColor; width: 8px; height: 3px; opacity: .22; }
+.overlay-scroll-mark.landmark.current::before { opacity: .55; }
+.overlay-scrollbar:is(:hover,.dragging) .overlay-scroll-mark.landmark { opacity: 1; pointer-events: auto; transition-delay: var(--mark-delay,0ms); }
+.overlay-scroll-mark.landmark::before { transform: scaleX(var(--landmark-scale,1)); }
+.overlay-scroll-detail, .overlay-scroll-bubble {
+  position: absolute;
+  right: 44px;
+  background: var(--surface-raised, Canvas);
+  color: var(--scroll-ink);
+  box-sizing: border-box;
+  border: 1px solid var(--line, color-mix(in srgb, currentColor 12%, transparent));
+  border-radius: 14px;
+  padding: 12px 16px;
+  width: min(330px, 50vw);
+  font: 12px/1.45 system-ui, sans-serif;
+  box-shadow: 0 6px 24px #0002;
+  pointer-events: none;
+  overflow-wrap: anywhere;
+}
+.overlay-scroll-detail strong { display: block; font-size: 12px; font-weight: 600; }
+.overlay-scroll-detail span { display: block; }
+.overlay-scroll-detail mark { background: var(--scroll-mark); color: Canvas; }
+.overlay-scroll-bubble {
+  width: max-content;
+  max-width: min(240px, 50vw);
+  transform: translateY(-50%);
+  font-size: 15px;
+  font-weight: 600;
+  right: 23px;
+  padding: 9px 14px;
+}
+.overlay-scrollbar.vertical .overlay-scroll-thumb,
+.overlay-scrollbar.vertical .overlay-scroll-track { right: 3px; }
+.overlay-scrollbar.menu-lane.vertical :is(.overlay-scroll-thumb,.overlay-scroll-track) { right: 1px; }
+.overlay-scrollbar.rtl-edge.vertical :is(.overlay-scroll-thumb,.overlay-scroll-track) { right: auto; left: 3px; }
+.overlay-scrollbar.rtl-edge.vertical .overlay-scroll-ink { transform-origin: left center; }
+.overlay-scrollbar.menu-lane.rtl-edge.vertical :is(.overlay-scroll-thumb,.overlay-scroll-track) { left: 1px; }
+@media (prefers-reduced-motion: reduce) {
+  .overlay-scrollbar * { transition: none !important; }
+}
+@media (forced-colors: active), (hover: none) and (pointer: coarse) {
+  [data-scroll-managed] { scrollbar-width: auto; scrollbar-gutter: auto; }
+  [data-scroll-managed]::-webkit-scrollbar { display: initial; }
+  .overlay-scrollbar { display: none !important; }
+}
+
+@media not (forced-colors: active) {
+[data-scroll-managed][data-scroll-vertical]:is(.settings-nav,.canvas-tray-scroll,.health-issues,#open-with-apps,.vs-rail,.format-host,.model-viewer,.document-viewer,.pdf-reader-scroll,.text-reader-scroll,.word-reader-scroll, .smart-preview,.duplicate-options,[data-scroll-wide],#download-files) {
+  padding-inline-end: max(16px,var(--scroll-end-inset,0px));
+}
+[data-scroll-managed][data-scroll-vertical]:is(.selection-menu,.layout-menu.view-menu,.select-list,.command-list) { padding-inline-end: 10px; }
+[data-scroll-managed][data-scroll-vertical]:is(.popup-shell) { padding-inline-end: 16px; }
+[data-scroll-managed][data-scroll-horizontal][data-scroll-wide], [data-scroll-managed][data-scroll-horizontal].duplicate-options { padding-block-end: 16px; }
+}
+
+.document-wide-table {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.document-wide-table > table { width: max-content; max-width: none; }
+.document-wide-table td { white-space: nowrap; }
+
+.overlay-scrollbar.rtl-edge .overlay-scroll-mark { right: auto; left: 1px; place-items: center start; }
+.overlay-scrollbar.rtl-edge .overlay-scroll-mark.landmark { left: 13px; }
+.overlay-scrollbar.rtl-edge .overlay-scroll-mark::before { transform-origin: left center; }

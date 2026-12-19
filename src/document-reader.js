@@ -80,7 +80,7 @@ function mountTextReader(asset) {
  scroll.append(text);
  reader.stage.append(status,scroll);
 
- let disposed=false, content='', lastQuery='', index=-1, ready=false, zoom=1;
+ let disposed=false, content='', lastQuery='', index=-1, ready=false, zoom=1, entries=[];
  const highlight = new Highlight();
  const highlightName = 'canvas-text-search';
  reader.focusContent=()=>scroll.focus({preventScroll:true});
@@ -97,41 +97,45 @@ function mountTextReader(asset) {
  });
  wrap.setAttribute('aria-pressed','true');
  reader.toolbar.append(wrap);
+ function findRange(offset){
+  const range=document.createRange();
+  range.setStart(text.firstChild,offset);
+  range.setEnd(text.firstChild,offset+lastQuery.length);
+  return range;
+ }
+ function chooseMatch(number,fromTrack=false){
+  highlight.clear();
+  const offset=entries[number];
+  index=offset===undefined?-1:number;
+  reader.findCount(offset!==undefined?(number+1)+' / '+entries.length:'No matches');
+  if(offset===undefined)return;
+  const range=findRange(offset);
+  highlight.add(range);
+  CSS.highlights.set(highlightName,highlight);
+  const bounds=range.getBoundingClientRect(),viewport=scroll.getBoundingClientRect();
+  if(fromTrack)scroll.scrollTo({top:scroll.scrollTop+bounds.top-viewport.top-scroll.clientHeight*.35,behavior:Motion.reduced()?'instant':'smooth'});
+  else if(bounds.top<viewport.top||bounds.bottom>viewport.bottom)scroll.scrollTop+=bounds.top-viewport.top-scroll.clientHeight/3;
+  if(bounds.left<viewport.left||bounds.right>viewport.right)scroll.scrollLeft+=bounds.left-viewport.left-scroll.clientWidth/3;
+  ScrollAreas.refresh(scroll);
+ }
  addDocumentFind(reader,(query,again,backwards)=>{
   highlight.clear();
   if(!query||!ready){
-   lastQuery='';
-   index=-1;
+   lastQuery='';entries=[];index=-1;
    reader.findCount('');
+   ScrollAreas.setSearch(scroll,null);
    return;
   }
-  const needle = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'giu');
-  const matches = content.matchAll(needle);
-  let first,last,nearest,chosen,total=0;
-  for(const match of matches){
-   const entry={offset:match.index,length:match[0].length,number:++total};
-   first??=entry;
-   last=entry;
-   if(!again||lastQuery!==query)continue;
-   if(backwards&&entry.offset<index)nearest=entry;
-   if(!backwards&&entry.offset>index)nearest??=entry;
+  const repeated=again&&lastQuery===query;
+  if(lastQuery!==query){
+   const needle=new RegExp(RegExp.escape(query),'giu');
+   entries=Array.from(content.matchAll(needle),match=>match.index);
+   lastQuery=query;
+   ScrollAreas.setSearch(scroll,()=>ScrollAreas.linearSearchMarks(scroll,entries.length,i=>findRange(entries[i]),
+    (i,range)=>ScrollAreas.rangeMark(scroll,range,ScrollAreas.highlightContext(content,entries[i],query.length),i===index,()=>chooseMatch(i,true)),index));
   }
-  if(!again||lastQuery!==query)chosen=first;
-  else chosen=nearest||(backwards?last:first);
-  lastQuery=query;
-  index=chosen?.offset??-1;
-  reader.findCount(chosen?chosen.number+' / '+total:'No matches');
-  if(!chosen)return;
-  const range=document.createRange();
-  range.setStart(text.firstChild,chosen.offset);
-  range.setEnd(text.firstChild,chosen.offset+chosen.length);
-  highlight.add(range);
-  CSS.highlights.set(highlightName,highlight);
-  const bounds=range.getBoundingClientRect(), viewport=scroll.getBoundingClientRect();
-  if(bounds.top<viewport.top||bounds.bottom>viewport.bottom)
-   scroll.scrollTop+=bounds.top-viewport.top-scroll.clientHeight/3;
-  if(bounds.left<viewport.left||bounds.right>viewport.right)
-   scroll.scrollLeft+=bounds.left-viewport.left-scroll.clientWidth/3;
+  const next=repeated&&entries.length?(index+(backwards?-1:1)+entries.length)%entries.length:0;
+  chooseMatch(next);
  });
 
  api.readText(asset.id).then(result=>{
@@ -150,6 +154,7 @@ function mountTextReader(asset) {
  reader.dispose=()=>{
   disposed=true;
   if(ready)reader.savePosition({kind:'text',top:scroll.scrollTop});
+  ScrollAreas.setSearch(scroll,null);
   CSS.highlights.delete(highlightName);
  };
  return reader;

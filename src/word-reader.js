@@ -29,9 +29,10 @@ function mountWordReader(asset){
    return;
   }
   reader.findCount('');
-  if(!query)return;
+  if(!query){ScrollAreas.setSearch(scroll,null);return;}
   const match=window.find(query,false,backwards,true,false,false,false);
   reader.findCount(match?'':'No matches');
+  ScrollAreas.documentMatches(scroll,article,query,(current,total)=>reader.findCount(current+' / '+total));
  });
  function stopWorker(){clearTimeout(timer);worker?.terminate();worker=null;}
  function removeFrame(){

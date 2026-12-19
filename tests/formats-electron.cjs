@@ -182,6 +182,13 @@ await run(`(()=>{
  const find=$('.document-find input');find.value='Second PDF page';find.dispatchEvent(new Event('input'));
 })()`);
 assert.ok(await waitFor(()=>run("$('.document-find-count').textContent==='1 / 1'")),'Find in PDF did not locate the second page');
+assert.ok(await waitFor(()=>run("!!$('.overlay-scroll-mark.search.current')")),'PDF search marker was not shown');
+await run("$('.document-find input').value='PDF';$('.document-find input').dispatchEvent(new Event('input'))");
+assert.ok(await waitFor(()=>run("document.querySelectorAll('.overlay-scroll-mark.search').length===2")),'PDF search markers should cover both pages');
+await run("document.querySelectorAll('.overlay-scroll-mark.search')[0].click()");
+assert.ok(await waitFor(()=>run("$('.document-page-number').value==='1'&&$('.document-find-count').textContent==='1 / 2'")),'Clicking the first marker should navigate to the first result');
+await run("document.querySelectorAll('.overlay-scroll-mark.search')[1].click()");
+assert.ok(await waitFor(()=>run("$('.document-page-number').value==='2'&&$('.document-find-count').textContent==='2 / 2'")),'Clicking the second marker should navigate to the second result');
 await run('closePreview();openPreview()');
 assert.ok(await waitFor(()=>run("$('.document-page-number').value==='2'")),'PDF should reopen on the last page');
 const menus=[];
@@ -203,6 +210,7 @@ await run(`(()=>{
  const find=$('.document-find input');find.value='Last paragraph';find.dispatchEvent(new Event('input'));
 })()`);
 assert.equal(await run("$('.document-find-count').textContent"),'1 / 1');
+assert.ok(await waitFor(()=>run("!!$('.overlay-scroll-mark.search.current')")),'Text search marker was not shown');
 assert.ok(await run("$('.text-reader-scroll').scrollTop>0"),'Find in TXT should reveal the match');
 await run(`(()=>{
  const text=$('.text-preview');const range=document.createRange();range.setStart(text.firstChild,0);range.setEnd(text.firstChild,5);

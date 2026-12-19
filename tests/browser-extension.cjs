@@ -96,6 +96,8 @@ async function client(url){const socket=new WebSocket(url);await new Promise((re
    const footer=document.querySelector('.collect-save'),save=document.querySelector('#save').getBoundingClientRect();
    return document.documentElement.scrollWidth<=innerWidth&&save.top>0&&save.bottom<=innerHeight&&footer.contains(document.querySelector('#count'));
   })()`),true,'Collector footer at '+width);
+  await poll(()=>batch.evaluate("document.documentElement.hasAttribute('data-scroll-managed')&&!!document.querySelector('.overlay-scrollbar.vertical')"));
+  assert.equal(await batch.evaluate("document.documentElement.clientWidth===innerWidth"),true,'Overlay scrollbar consumed collector width');
  }
  await batch.call('Page.close');
  console.log('EXTENSION_BATCH_LIMIT_OK');

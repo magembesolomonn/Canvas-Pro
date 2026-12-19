@@ -7,6 +7,8 @@ const { sharedWork } = require('./shared-work.cjs');
 const viewerFiles = {
   '/': ['src/word-preview.html', 'text/html'],
   '/word-preview.css': ['src/word-preview.css', 'text/css'],
+  '/scroll-area.css': ['chrome-extension/scroll-area.css', 'text/css'],
+  '/scroll-area.js': ['chrome-extension/scroll-area.js', 'text/javascript'],
   '/word-preview.js': ['src/word-preview.js', 'text/javascript'],
   '/docx-preview.js': ['node_modules/docx-preview/dist/docx-preview.min.js', 'text/javascript'],
   '/jszip.js': ['node_modules/jszip/dist/jszip.min.js', 'text/javascript']

@@ -424,7 +424,7 @@ kbd {
   position: relative;
   outline: none;
   overflow-anchor: none;
-  scrollbar-gutter: stable;
+
   contain: strict;
 }
 #gallery-layer {

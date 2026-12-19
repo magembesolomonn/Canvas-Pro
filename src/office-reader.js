@@ -54,7 +54,10 @@ function mountOfficeReader(asset) {
         }
         table.append(tr);
       }
-      body.append(table);
+      const wide=el('div','document-wide-table');
+      wide.dataset.scrollWide='';
+      wide.append(table);
+      body.append(wide);
     }
     select.onchange=show;
     show();
