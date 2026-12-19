@@ -101,3 +101,44 @@ test('the originals watcher notices a deletion and a restore',async()=>{
     fs.rmSync(temp,{recursive:true,force:true});
   }
 });
+
+test('unnamed and missed file events reconcile originals while access errors leave them in place',async t=>{
+  const temp=fs.mkdtempSync(path.join(os.tmpdir(),'canvas-watch-events-'));
+  const library=new Library(path.join(temp,'library'));
+  let watch;
+  try{
+    const source=path.join(temp,'photo.png');
+    fs.writeFileSync(source,'original bytes');
+    const {imported:id}=await library.importFile(source);
+    const original=library.file(id);
+    let notify;
+    t.mock.method(fs,'watch',(_path,_options,callback)=>{
+      notify=callback;
+      return {on(){},close(){}};
+    });
+    watch=createOriginalsWatch({library,debounce:5});
+    let denied=false;
+    const originalAccess=fs.promises.access;
+    const access=t.mock.method(fs.promises,'access',async file=>{
+      if(path.basename(file)===path.basename(original)){
+        denied=true;
+        throw Object.assign(new Error('unavailable'),{code:'EACCES'});
+      }
+      return originalAccess(file);
+    });
+    assert.deepEqual(await watch.scan(),[]);
+    assert.equal(denied,true);
+    assert.equal(library.asset(id).trash,0);
+    access.mock.restore();
+    fs.unlinkSync(original);
+    notify('rename',null);
+    assert.ok(await waitFor(()=>library.asset(id).missing===1));
+    fs.writeFileSync(original,'original bytes');
+    fs.utimesSync(path.dirname(original),new Date(),new Date(Date.now()+1000));
+    assert.ok(await waitFor(()=>library.asset(id).missing===0));
+  }finally{
+    watch?.close();
+    library.close();
+    fs.rmSync(temp,{recursive:true,force:true});
+  }
+});

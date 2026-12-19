@@ -9,6 +9,15 @@ function createOriginalsWatch({ library, onChange = () => {}, debounce = 90 }) {
   let watcher = null;
   let timer = null;
   let closed = false;
+  let rescan = false;
+  let checkedMtime = null;
+  try { checkedMtime = fs.statSync(directory).mtimeMs; } catch { }
+  const fallback = setInterval(async () => {
+    if (closed || timer) return;
+    const stat = await fs.promises.stat(directory).catch(() => null);
+    if (stat && stat.mtimeMs !== checkedMtime && !timer) schedule();
+  }, 1500);
+  fallback.unref();
 
   function originalPath(stored) {
     return path.join(library.root, stored);
@@ -24,26 +33,37 @@ function createOriginalsWatch({ library, onChange = () => {}, debounce = 90 }) {
     let row;
     try { row = library.db.prepare('SELECT stored,trash,missing FROM assets WHERE id=?').get(id); } catch { return false; }
     if (!row) return false;
-    const exists = fs.existsSync(originalPath(row.stored));
-    if (exists) return row.missing ? library.markPresent(id) : false;
-    return !row.trash && !row.missing ? library.markMissing(id) : false;
+    try {
+      fs.accessSync(originalPath(row.stored), fs.constants.F_OK);
+    } catch (error) {
+      return error.code === 'ENOENT' && !row.trash && !row.missing && library.markMissing(id);
+    }
+    return row.missing && library.markPresent(id);
   }
 
   function flush() {
     timer = null;
+    try { checkedMtime = fs.statSync(directory).mtimeMs; } catch { return; }
     const ids = [...pending];
     pending.clear();
-    report(ids.filter(apply));
+    if (rescan) {
+      rescan = false;
+      scan().catch(error => console.error('Could not check library originals:', error.message));
+    } else {
+      report(ids.filter(apply));
+    }
   }
 
   function schedule(id) {
     if (closed) return;
-    pending.add(id);
-    if (timer) clearTimeout(timer);
-    timer = setTimeout(flush, debounce);
+    if (id) pending.add(id);
+    else rescan = true;
+    if (!timer) timer = setTimeout(flush, debounce);
   }
 
   async function scan() {
+    if (closed) return [];
+    try { await fs.promises.access(directory); } catch { return []; }
     if (closed) return [];
     let rows;
     try { rows = library.db.prepare('SELECT id,stored,missing FROM assets WHERE trash=0 OR missing=1').all(); }
@@ -58,10 +78,11 @@ function createOriginalsWatch({ library, onChange = () => {}, debounce = 90 }) {
         if (closed || library.deleting.has(row.id)) return;
         let exists = false;
         try { await fs.promises.access(originalPath(row.stored), fs.constants.F_OK); exists = true; }
-        catch { exists = false; }
+        catch (error) { if (error.code !== 'ENOENT') return; }
         if (exists) { if (row.missing) present.push(row.id); }
         else if (!row.missing) missing.push(row.id);
       }));
+      if (closed) break;
       if (present.length || missing.length) changed.push(...library.applyPresence(present, missing));
       if (i + batchSize < rows.length) await new Promise(resolve => setImmediate(resolve));
     }
@@ -71,17 +92,22 @@ function createOriginalsWatch({ library, onChange = () => {}, debounce = 90 }) {
 
   try {
     watcher = fs.watch(directory, { persistent: false }, (event, filename) => {
-      if (!filename) return;
+      if (!filename) return schedule();
       const id = String(filename).split('.')[0];
       if (ASSET_ID.test(id)) schedule(id);
     });
-    watcher.on('error', () => {  });
+    watcher.on('error', () => {
+      watcher?.close();
+      watcher = null;
+      schedule();
+    });
   } catch {  }
 
   return {
     scan,
     close() {
       closed = true;
+      clearInterval(fallback);
       if (timer) clearTimeout(timer);
       timer = null;
       try { watcher?.close(); } catch {  }

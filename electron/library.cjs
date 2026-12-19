@@ -175,7 +175,7 @@ class Library {
     let real;
     try{real=fs.realpathSync(file);}
     catch(error){
-      if(error.code==='ENOENT')throw new Error('The original file is missing from this library. It may have been deleted in Finder.');
+      if(error.code==='ENOENT')throw new Error('The original file is missing from this library. It may have been moved or deleted.');
       throw error;
     }
     const realBase=fs.realpathSync(base);if(!real.startsWith(realBase+path.sep))throw new Error('The original points outside this library.');return real;
@@ -246,7 +246,7 @@ class Library {
   update(id, changes) {
     const current=this.asset(id);
     if(this.deleting.has(id))throw new Error('This file is being permanently deleted.');
-    if('trash' in changes&&!changes.trash&&current.missing)throw new Error('The original file is missing from this library. Put it back in Finder before restoring this item.');
+    if('trash' in changes&&!changes.trash&&current.missing)throw new Error('The original file is missing from this library. Return the file to its original location before restoring this item.');
     const fields = []; const values = [];
     for (const key of ['name', 'notes', 'url', 'rating', 'favorite', 'trash', 'tags', 'folders']) {
       if (!(key in changes)) continue;
@@ -307,7 +307,7 @@ class Library {
       if(operation.type==='rating')changes={rating:operation.rating};
       if(operation.type==='trash')changes={trash:!!operation.trash};
       this.update(id,changes);
-    }this.db.exec('COMMIT');}catch(e){this.db.exec('ROLLBACK');if(operation.type==='trash'&&!operation.trash&&/original file is missing/i.test(String(e.message||'')))throw new Error('Nothing was restored: one of these files has no original in the library. Put it back in Finder, then restore it on its own.');throw e;}
+    }this.db.exec('COMMIT');}catch(e){this.db.exec('ROLLBACK');if(operation.type==='trash'&&!operation.trash&&/original file is missing/i.test(String(e.message||'')))throw new Error('Nothing was restored: one of these files has no original in the library. Return the file to its original location, then restore it on its own.');throw e;}
   }
   renameTag(oldName,newName=''){
     oldName=String(oldName||'').trim();newName=String(newName||'').trim();

@@ -2,6 +2,11 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const {originalImage,largestImage,pageVideoMedia}=require('../chrome-extension/social-core.js');
 
+test('the browser and Capture popup show the same extension version',()=>{
+ const manifest=require('../chrome-extension/manifest.json');
+ assert.equal(manifest.version_name??manifest.version,manifest.version);
+});
+
 function fakeDocument({scripts=[],videos=[],meta={},links=[]}={}){
  const element={nodeType:1,parentElement:null,querySelectorAll:()=>[]};
  return {

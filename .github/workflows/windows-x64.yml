@@ -22,8 +22,8 @@ jobs:
           node node_modules/electron/install.js
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           npm run test:sidebar
-      - name: Test media scheduling and extension collection
-        run: node --test tests/media-scheduling.test.cjs tests/collection-filter.test.cjs tests/extension-media.test.cjs
+      - name: Test originals, media scheduling and extension collection
+        run: node --test tests/originals-watch.test.cjs tests/media-scheduling.test.cjs tests/collection-filter.test.cjs tests/extension-media.test.cjs
       - name: Build x64 installer
         shell: pwsh
         run: ./scripts/windows/build.ps1
