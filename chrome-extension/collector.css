@@ -8,15 +8,54 @@ body.collector {
 .collector-shell {
   min-height: calc(100vh - 16px);
   padding: clamp(14px, 3vw, 30px);
-  border: 1px solid #ffffff0d;
+  display: flex;
+  flex-direction: column;
   border-radius: 8px;
   background: #222;
   overflow-wrap: anywhere;
 }
 
-body.collector .collect-toolbar,
+body.collector .collect-toolbar {
+  position: static;
+  background: transparent;
+  gap: 6px;
+}
 body.collector .download-activity {
-  top: 8px;
+  position: static;
+  background: transparent;
+}
+body.collector header p { max-height: none; overflow-wrap: anywhere; }
+.collector header > div { min-width: 0; }
+.collector .image-grid {
+  grid-template-columns: repeat(auto-fill,minmax(min(100%,128px),1fr));
+  align-items: stretch;
+  margin-block-end: 12px;
+}
+.image-grid .image-choice :is(img,video) { height: 130px; object-fit: cover; border-radius: 0; }
+.image-grid .image-choice span { white-space: normal; }
+.image-grid .image-choice small { margin-block-start: auto; font-variant-numeric: tabular-nums; }
+.collect-save {
+  position: sticky;
+  bottom: 0;
+  z-index: 4;
+  background: inherit;
+  margin-block-start: auto;
+  padding-block: 10px;
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.collect-save #count {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.collect-save select { flex: 1 1 100px; min-width: 0; max-width: 100%; }
+.collect-save #save { margin-inline-start: auto; max-width: 100%; white-space: normal; }
+.collector-shell :is(button,input,select,.image-choice) { scroll-margin-block-end: 112px; }
+@media (max-width: 420px) {
+  .collect-save #count { flex-basis: 100%; }
+  .collect-save :is(button,select) { padding: 6px 8px; font-size: 11px; }
 }
 
 @media (prefers-color-scheme: light) {

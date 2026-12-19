@@ -142,6 +142,7 @@ require('../electron/main.cjs');
   assert.equal(await run("document.activeElement.id"),'gallery');
  }
 
+ await require('./compact-layout.cjs')(run);
  const paletteHex=await run(`assetById.get('${ids['Landscape.png']}').smart.palette[0].hex`);
  await run(`select('${ids['Landscape.png']}');renderInspector()`);
  assert.equal(await run("!![...document.querySelectorAll('#inspector h3')].find(heading=>heading.textContent==='Image properties')?.nextElementSibling?.checkVisibility()"),true);

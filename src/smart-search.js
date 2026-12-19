@@ -189,14 +189,23 @@ const SmartSearch=(()=>{
   button.type='button';
   button.onclick=()=>safe(async()=>{await api.modelDownload(model.name);});
   if(model.builtin){button.textContent='Always available';button.disabled=true;button.classList.add('is-quiet');}
+  const meter=el('progress');
+  meter.hidden=true;
+  meter.setAttribute('aria-label',model.title);
+  copy.append(meter);
   entry.append(icon,copy,button);
   modelsBox.append(entry);
-  modelRows.set(model.name,{button,model});
+  modelRows.set(model.name,{button,model,meter});
  }
  const paintModel=state=>{
   const entry=modelRows.get(state.name);
   if(!entry)return;
-  const {button,model}=entry;
+  const {button,model,meter}=entry;
+  meter.hidden=model.builtin||state.state!=='downloading';
+  if(!meter.hidden){
+   if(state.total>0){meter.max=state.total;meter.value=state.bytes||0;}
+   else meter.removeAttribute('value');
+  }
   if(model.builtin){button.textContent='Always available';button.disabled=true;button.classList.add('is-quiet');return;}
   if(state.state==='downloading'){button.textContent=Math.min(100,Math.round(state.bytes/Math.max(1,state.total)*100))+'%';button.disabled=true;return;}
   button.disabled=!!state.ready;

@@ -28,6 +28,11 @@ function renderImportActivity(jobs=importJobs){
   if(['queued','running'].includes(job.state))heading.append(action('Cancel',async()=>renderImportActivity(await api.cancelImport(job.id))));
   else if(job.canRetry)heading.append(action(job.state==='cancelled'?'Retry import':'Retry failed',()=>importing(()=>api.retryImport(job.id))));
   card.replaceChildren(heading,el('p','hint',`${job.imported} imported · ${job.duplicates} already in library${job.failed?' · '+job.failed+' failed':''}${job.skipped?' · '+job.skipped+' skipped':''}`));
+  if(job.state==='running'){
+   const progress=el('progress');
+   progress.setAttribute('aria-label',heading.firstChild.textContent);
+   card.append(progress);
+  }
   if(job.error)card.append(el('p','import-error',job.error));
   for(const entry of job.entries){const row=el('div','import-entry');row.title=entry.error||entry.path;row.append(el('span','',entry.name),el('span',entry.state==='failed'?'import-failed':'hint',entry.state==='completed'?'Imported':importLabels[entry.state]||entry.state));if(entry.error)row.append(el('small','import-error',entry.error));card.append(row);}
   if(job.processed>job.entries.length)card.append(el('p','hint','Showing the 50 most recent file results.'));

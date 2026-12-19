@@ -350,7 +350,8 @@ body.light-mode .settings-dialog .settings-search {
 }
 .settings-dialog .settings-card {
   background: var(--settings-card);
-  border: 1px solid var(--settings-line);
+  border: 0;
+  margin-inline: calc(-1 * var(--settings-inset));
   border-radius: 10px;
   overflow: visible;
 }
@@ -517,3 +518,93 @@ body.windows .preview-body {
 body :is(button,input,select,textarea):disabled {
   color: var(--disabled);
 }
+
+.settings-dialog .settings-pane { container-type: inline-size; }
+.settings-dialog .settings-row {
+  text-align: start;
+  overflow-wrap: anywhere;
+  column-gap: var(--ui-row-inset);
+}
+.settings-dialog .settings-row-plain:has(kbd) { align-items: baseline; }
+.settings-dialog .settings-keys { max-inline-size: 100%; font-variant-numeric: tabular-nums; white-space: normal; }
+.settings-dialog .settings-models { gap: var(--ui-row-inset); }
+.settings-dialog .settings-model-size { font-variant-numeric: tabular-nums; }
+.settings-dialog .settings-model { display: grid; grid-template-columns: auto minmax(0,1fr) auto; }
+.settings-dialog .settings-model .settings-copy { overflow-wrap: anywhere; }
+.settings-dialog .settings-row-actions { justify-content: flex-end; }
+.settings-dialog .settings-note { text-align: start; }
+@container (max-width: 360px) {
+  .settings-models .settings-model .settings-button { grid-column: 2 / -1; justify-self: end; }
+  .settings-pane .settings-row:not(.settings-row-switch,.settings-row-radio) { flex-wrap: wrap; }
+  .settings-pane .settings-row-plain .settings-copy { flex-basis: 55%; }
+}
+
+dialog:not(.settings-dialog) :is(.dialog-actions,.canvas-export-actions) {
+  position: sticky;
+  inset-block-end: calc(-1 * var(--ui-panel-inset));
+  margin-block: var(--ui-group-gap) calc(-1 * var(--ui-panel-inset));
+  padding-block: var(--ui-row-inset);
+  background: var(--dialog-surface);
+  z-index: 2;
+  gap: var(--ui-icon-gap);
+  flex-wrap: wrap;
+}
+dialog:not(.settings-dialog) { scroll-padding-block: 60px 90px; }
+dialog form :is(p,label:not(.sr-only)), .workbench-dialog p {
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+dialog .dialog-heading {
+  position: sticky;
+  inset-block-start: calc(-1 * var(--ui-panel-inset));
+  padding-block: var(--ui-row-inset);
+  margin-block-start: calc(-1 * var(--ui-panel-inset));
+  background: var(--dialog-surface);
+  z-index: 2;
+}
+.dialog-heading h2, .job-heading strong { overflow-wrap: anywhere; }
+.job-heading, .duplicate-group-head { align-items: baseline; flex-wrap: wrap; }
+.job-list, .duplicates-list { gap: var(--ui-group-gap); }
+.import-job progress { width: 100%; height: 6px; }
+.import-job .hint, #health-summary, .duplicate-meta { font-variant-numeric: tabular-nums; }
+.duplicate-choice { display: flex; flex-direction: column; gap: var(--ui-copy-gap); }
+.duplicate-choice .duplicate-meta { margin-block-start: auto; }
+.duplicate-choice :is(.duplicate-name,.duplicate-meta) { white-space: normal; overflow-wrap: anywhere; }
+.duplicate-actions .primary { margin-inline-start: auto; }
+.library-header .toolbar-heading { gap: var(--ui-icon-gap); align-items: baseline; }
+.library-header .toolbar-count, #clear-result-filter { flex-shrink: 0; }
+.sidebar nav .badge {
+  margin-inline-start: auto;
+  flex-shrink: 0;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+.card-details { align-items: baseline; gap: var(--ui-copy-gap); }
+.card-details > :last-child { margin-inline-start: auto; }
+.tag-card { grid-template-rows: auto auto 1fr; text-align: start; }
+.tag-card strong { white-space: normal; overflow-wrap: anywhere; }
+.tag-count { align-self: end; font-variant-numeric: tabular-nums; }
+.canvas-tray > :is(.canvas-tray-heading,input,.canvas-tray-tabs) { flex: none; }
+.canvas-tray .canvas-tray-heading { margin-block-end: var(--ui-row-inset); }
+.canvas-tray-tabs button { flex: 1; min-width: 0; padding-inline: var(--ui-copy-gap); }
+.canvas-zoom #canvas-fit, .duration, .player-time { font-variant-numeric: tabular-nums; }
+.preview .preview-bottom { gap: var(--ui-row-inset); }
+.preview .preview-arrow { flex: none; }
+.preview #preview-index { min-inline-size: 10ch; }
+
+.settings-model progress { width: 100%; height: 6px; }
+.settings-dialog .settings-row-plain:has(#settings-about-version,#settings-edition) .settings-copy {
+  flex-direction: row;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.settings-dialog .settings-row-plain :is(#settings-about-version,#settings-edition) {
+  font-variant-numeric: tabular-nums;
+}
+.settings-dialog .settings-card > .settings-row-button:not(:only-child) { border-radius: 0; }
+.settings-dialog .settings-card > .settings-row-button:first-child { border-start-start-radius: 10px; border-start-end-radius: 10px; }
+.settings-dialog .settings-card > .settings-row-button:last-child { border-end-start-radius: 10px; border-end-end-radius: 10px; }
+dialog.workbench-dialog :is(.dialog-heading,.canvas-export-actions) { background: inherit; }
+.selection-menu button { text-align: start; white-space: normal; }
+.bookmark-play > .sf-symbol { translate: 3px 0; }

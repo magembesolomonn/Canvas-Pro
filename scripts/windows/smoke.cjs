@@ -400,6 +400,7 @@ async function exercise(testMode){
    console.log('WINDOWS_SHORTCUT_FOCUS_OK');
    await evaluate("setView('all')");
    await until(loaded+"&&visible.some(a=>a.ext==='png')",'return to all files');
+   await require('../../tests/compact-layout.cjs')(evaluate);
    console.log('WINDOWS_TAG_GALLERY_OK');
   }
   for(let i=0;i<40&&!await evaluate("!!document.querySelector('.card')");i++)await wait(250);

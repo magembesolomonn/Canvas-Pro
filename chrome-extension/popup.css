@@ -250,10 +250,10 @@ body.popup {
   border-top: 1px solid var(--line);
 }
 .capture-group {
-  margin-top: 8px;
+  margin-block-start: 14px;
 }
 .section-label {
-  margin: 4px 8px;
+  margin: 0 8px 4px;
   color: var(--muted);
   font-size: 10px;
   font-weight: 600;
@@ -278,7 +278,7 @@ body.popup {
   background: transparent;
   border: 0;
   border-radius: 7px;
-  text-align: left;
+  text-align: start;
   cursor: pointer;
   transition: background 110ms ease;
 }
@@ -345,7 +345,7 @@ body.popup {
   border-top: 1px solid var(--line);
   border-radius: 0 0 7px 7px;
   font: inherit;
-  text-align: left;
+  text-align: start;
   cursor: pointer;
   transition: background 110ms ease;
 }
@@ -612,3 +612,7 @@ body.popup {
     transition: none;
   }
 }
+
+.capture-list .capture-item { align-items: flex-start; }
+.capture-item .capture-icon { margin-block-start: 1px; }
+.capture-copy { min-inline-size: 0; overflow-wrap: anywhere; }

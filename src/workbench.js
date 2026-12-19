@@ -241,7 +241,7 @@ const WorkbenchUI=(()=>{
       renderInspector();
       openPreview(members);
     };
-    actions.append(remove,dismiss,compare);
+    actions.append(dismiss,compare,remove);
     card.append(head,options,actions);
     return card;
   };
