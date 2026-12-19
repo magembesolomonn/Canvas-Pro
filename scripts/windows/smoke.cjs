@@ -185,8 +185,16 @@ async function testWebImageInspector(evaluate,command,until){
    })()`,awaitPromise:true,userGesture:true,returnByValue:true
   });
   assert.equal(copied.result.value,true);
+  const ready=execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-Sta','-Command',[
+   'Add-Type -AssemblyName System.Windows.Forms',
+   '$deadline = [DateTime]::UtcNow.AddSeconds(10)',
+   "do { try { if ([Windows.Forms.Clipboard]::ContainsImage() -and [Windows.Forms.Clipboard]::GetText([Windows.Forms.TextDataFormat]::Html).Contains('/photo.png?size=full&amp;crop=wide')) { Write-Output 'ready'; exit 0 } } catch {}",
+   'Start-Sleep -Milliseconds 125 } while ([DateTime]::UtcNow -lt $deadline)',
+   "Write-Output 'not ready'"
+  ].join('; ')],{encoding:'utf8',timeout:15000}).trim();
+  assert.equal(ready,'ready','Browser image and source HTML did not reach the Windows clipboard');
   const result=await evaluate('api.paste(null)');
-  assert.equal(result.imported,1,'The Windows clipboard image did not import: '+JSON.stringify(result.errors));
+  assert.equal(result.imported,1,'The Windows clipboard image did not import: '+JSON.stringify(result));
   const [id]=result.ids;
   const [asset]=await evaluate('api.captureAssets('+JSON.stringify([id])+')');
   assert.equal(asset.ext,'png','The web image should import as an image file');
