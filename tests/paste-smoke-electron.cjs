@@ -17,15 +17,15 @@ let opened='';
 shell.openExternal=async url=>{opened=url;};
 await run(`refresh().then(()=>{select('${imageResult.ids[0]}');renderInspector()})`);
 assert.equal(await run("!!$('.inspector-source')"),false);
-const previousClipboard=await Promise.all((await clipboard.read()).map(async item=>{
- const entries=await Promise.all(item.types.map(async type=>[type,await item.getType(type)]));
- return new ClipboardItem(Object.fromEntries(entries));
-}));
+const {read,readText,writeText}=clipboard;
+let copiedText='';
 try{
- await clipboard.write([new ClipboardItem({
+ clipboard.readText=async()=>copiedText;
+ clipboard.writeText=async value=>{copiedText=value;};
+ clipboard.read=async()=>[new ClipboardItem({
   'image/png':new Blob([new Uint8Array(image.crop({x:0,y:0,width:60,height:40}).toPNG())],{type:'image/png'}),
   'text/html':new Blob(['<img src="https://example.com/photo?size=large&amp;crop=full">'],{type:'text/html'})
- })]);
+ })];
  const pasted=await run('api.paste(null)');
  assert.equal(pasted.imported,1);
  const id=pasted.ids[0];
@@ -51,5 +51,5 @@ try{
  await run("$('.inspector-source [aria-label=\"Open source in browser\"]').click()");
  await until(()=>opened===source);
  console.log('INSPECTOR_NAME_AND_WEB_SOURCE_OK');
-}finally{if(previousClipboard.length)await clipboard.write(previousClipboard);else clipboard.clear();}
+}finally{Object.assign(clipboard,{read,readText,writeText});}
 const server=http.createServer((req,res)=>{if(req.url==='/image'){res.setHeader('Content-Type','image/png');res.end(png);}else{res.setHeader('Content-Type','text/html');res.end('<h1>Bookmark test</h1>');}});await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));try{const base='http://127.0.0.1:'+server.address().port;const imageLink=await importURL(base+'/image',null),bookmark=await importURL(base+'/page',null);if(!imageLink.duplicates&&!imageLink.imported)throw new Error('Image URL import failed');if(bookmark.imported!==1)throw new Error('Bookmark import failed');console.log('PASTE_OK',JSON.stringify({clipboardAPI:typeof clipboard.read,image:imageResult.imported,imageURL:imageLink.imported+imageLink.duplicates,bookmark:bookmark.imported}));}finally{server.close();}app.quit();})().catch(e=>{console.error(e);app.exit(1);});

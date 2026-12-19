@@ -341,9 +341,10 @@ const InfiniteCanvas=(()=>{
    exitButton.type='button';exitButton.onclick=exit;
    const hint=el('div','infinite-hint');
    const zoomHint=el('span','','Zoom with ');
-   zoomHint.append(el('kbd','','⌘'), ' or ', el('kbd','','Ctrl'), ' + scroll');
+   if(api.platform!=='win32')zoomHint.append(el('kbd','','⌘'), ' or ');
+   zoomHint.append(el('kbd','','Ctrl'), ' + scroll');
    const exitHint=el('span','','Return with ');
-   exitHint.append(el('kbd','','⌥O'));
+   exitHint.append(el('kbd','',shortcutLabel('⌥O')));
    hint.append(el('span','','Drag or scroll to pan'),zoomHint,exitHint);
    root.append(stage,exitButton,hint);
    document.body.append(root);

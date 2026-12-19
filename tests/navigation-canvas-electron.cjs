@@ -1,6 +1,6 @@
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),assert=require('node:assert/strict');
 const {app}=require('electron'),{Library}=require('../electron/library.cjs');
-const root=fs.mkdtempSync('/private/tmp/canvas-navigation-');
+const root=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'canvas-navigation-'));
 process.env.ASSET_TEST_MODE='1';
 process.env.AGAGWU_DATA_DIR=root;
 process.on('exit',()=>fs.rmSync(root,{recursive:true,force:true}));
@@ -57,7 +57,40 @@ async function poll(check){
  assert.equal(await run("$('#empty h2').textContent"),'No tags yet');
  assert.equal(await run('visible.length'),0);
  await run(`(async()=>{await api.bulkUpdate(['${id}'],{type:'tags',tags:['sample']});await refreshCurrent();})()`);
+ await poll(()=>run("$('.tag-card img')?.naturalWidth>0"));
+ assert.deepEqual(await run("[$('.tag-card strong').textContent,$('.tag-count').textContent,$('#empty').hidden,$('#gallery').hidden]"),['sample','1 item',true,true]);
+ const [left,top,bottom]=await run("Array.from(document.querySelectorAll('.tag-tile'),tile=>tile.getBoundingClientRect().toJSON())");
+ assert.ok(top.width>0&&Math.abs(left.width-2*top.width)<2);
+ assert.ok(left.right<top.left&&top.bottom<bottom.top);
+ assert.equal(left.bottom,bottom.bottom);
+ await run("$('.tag-card').click()");
+ await poll(loaded);
  assert.deepEqual(await run('visible.map(a=>a.id)'),[id]);
+ assert.equal(await run("$('#view-title').textContent"),'sample');
+ await run("$('#clear-result-filter').click()");
+ await poll(loaded);
+ assert.equal(await run("document.activeElement===$('.tag-card')"),true);
+ await run(`(async()=>{
+  const ids=(await api.list(500,0)).assets.map(a=>a.id);
+  await api.bulkUpdate(ids.filter(value=>value!=='${id}').slice(0,2),{type:'tags',tags:['Pair']});
+  await api.bulkUpdate(ids,{type:'tags',tags:['All references']});
+  await refreshCurrent();
+ })()`);
+ const cards=await run(`Object.fromEntries(Array.from(document.querySelectorAll('.tag-card'),card=>[
+  card.querySelector('strong').textContent,[card.querySelector('.tag-count').textContent,card.querySelectorAll('img').length]
+ ]))`);
+ assert.deepEqual(cards,{'All references':['361 items',3],Pair:['2 items',2],sample:['1 item',1]});
+ await run("Array.from(document.querySelectorAll('.tag-card')).find(card=>card.querySelector('strong').textContent==='All references').click()");
+ await poll(loaded);
+ assert.equal(await run('catalogTotal'),361);
+ await run("setView('tags')");
+ await poll(loaded);
+ assert.equal(await run("$('#tags-bar').hidden"),false);
+ await run("$('#search').value='Landscape.png';render()");
+ await poll(loaded);
+ assert.deepEqual(await run("tagCards.map(card=>card.count)"),[1,1]);
+ await run("$('#search').value='';render()");
+ await poll(loaded);
  console.log('GALLERY_POSITION_AND_TAGS_OK');
 
  await run("(async()=>{const board=await api.canvasCreate('Editing audit');await CanvasWorkspace.open(board.id);})()");

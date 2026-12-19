@@ -971,7 +971,7 @@ app.whenReady().then(async () => {
     const offset=Math.max(0,Math.min(10000000,Math.floor(Number(data.offset)||0)));
     const limit=Math.max(1,Math.min(500,Math.floor(Number(data.limit)||120)));
     const cursor=data.cursor&&typeof data.cursor==='object'&&typeof data.cursor.imported==='string'&&Number.isFinite(Number(data.cursor.rowid))?{imported:data.cursor.imported,rowid:Number(data.cursor.rowid)}:null;
-    const result=library.page({offset,limit,cursor,view:String(data.view||'all'),folder:String(data.folder||'').slice(0,120),
+    const result=library.page({offset,limit,cursor,tagOverview:data.tagOverview===true,view:String(data.view||'all'),folder:String(data.folder||'').slice(0,120),
       tag:String(data.tag||'').slice(0,500),sort:String(data.sort||'new'),query:String(data.query||'').toLowerCase().slice(0,500),
       bookmark:['social','recipe'].includes(String(data.bookmark||''))?String(data.bookmark):'',excludeBookmarks:data.excludeBookmarks===true,
       other:data.other===true,knownExtensions:Array.isArray(data.knownExtensions)?data.knownExtensions.filter(value=>typeof value==='string').slice(0,100):[],

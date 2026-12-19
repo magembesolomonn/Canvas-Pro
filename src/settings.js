@@ -54,9 +54,10 @@
       if(api.platform==='win32'){
         $('#settings-edition').textContent='Windows · x64';
         $('#reveal-library-folder').textContent='Show in File Explorer';
-        const shortcut=text=>text.replaceAll('⇧','Shift+').replaceAll('⌥','Alt+').replace(/⌘\s*/g,'Ctrl+');
-        for(const key of document.querySelectorAll('kbd'))key.textContent=shortcut(key.textContent);
-        for(const control of document.querySelectorAll('[title*="⌘"]'))control.title=shortcut(control.title);
+        const hint=$('#settings-infinite small');
+        hint.textContent=shortcutLabel(hint.textContent);
+        for(const key of document.querySelectorAll('kbd'))key.textContent=shortcutLabel(key.textContent);
+        for(const control of document.querySelectorAll('[title*="⌘"]'))control.title=shortcutLabel(control.title);
       }
       for (const pane of dialog.querySelectorAll('.settings-pane')) {
         const name = pane.dataset.settingsPane;
@@ -268,7 +269,7 @@
         copy.append(strong);
         const combo = document.createElement('kbd');
         combo.className = 'settings-keys';
-        combo.textContent = keys;
+        combo.textContent = shortcutLabel(keys);
         row.append(copy, combo);
         return row;
       }));

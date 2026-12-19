@@ -374,6 +374,22 @@ async function exercise(testMode){
    const paths=[fixture,path.join(path.dirname(fixture),'Native-preview.psd'),path.join(path.dirname(fixture),'Preview.epub'),word,pdf,openWith,layout,text,video];
    if(letter)paths.push(letter);
    await evaluate('api.importPaths('+JSON.stringify(paths)+',null).then(()=>refresh())');
+   const loaded="catalogKey===JSON.stringify(catalogQuery())&&!catalogLoading";
+   await evaluate(`(async()=>{
+    const image=assets.find(a=>a.ext==='png');
+    await api.bulkUpdate([image.id],{type:'tags',tags:['Windows gallery']});
+    await refreshCurrent();
+    setView('tags');
+   })()`);
+   await until(loaded+"&&$('.tag-card img')?.naturalWidth>0",'tag preview');
+   assert.equal(await evaluate("$('.tag-count').textContent"),'1 item');
+   await evaluate("$('.tag-card').click()");
+   await until(loaded+"&&visible.length===1&&visible[0].ext==='png'&&!$('#gallery').hidden",'tag results');
+   await evaluate("$('#clear-result-filter').click()");
+   await until(loaded+"&&!$('#tags-bar').hidden&&$('.tag-card strong').textContent==='Windows gallery'",'return to tag grid');
+   await evaluate("setView('all')");
+   await until(loaded+"&&visible.some(a=>a.ext==='png')",'return to all files');
+   console.log('WINDOWS_TAG_GALLERY_OK');
   }
   for(let i=0;i<40&&!await evaluate("!!document.querySelector('.card')");i++)await wait(250);
   assert.equal(await evaluate("api.appVersion ? api.appVersion() : api.version()"),pkg.version);

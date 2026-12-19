@@ -38,7 +38,7 @@
   <select id="type" hidden aria-label="File type"><option value="all">All types</option><option value="image">Images</option><option value="video">Videos</option><option value="pdf">PDFs</option><option value="audio">Audio</option><option value="social">Social posts</option><option value="recipe">Recipes</option><option value="link">Web links</option><option value="other">Design &amp; other</option></select>
   <select id="sort" hidden aria-label="Sort"><option value="new">Newest first</option><option value="old">Oldest first</option><option value="name">Name A–Z</option><option value="name-desc">Name Z–A</option><option value="size">Largest first</option><option value="size-asc">Smallest first</option><option value="kind">File type</option><option value="rating">Highest rated</option></select>
  </div>
- <div id="tags-bar" class="tags-bar" hidden></div>
+ <div id="tags-bar" class="tags-bar" role="region" aria-label="Tags" tabindex="-1" hidden></div>
  <div id="gallery" class="gallery" tabindex="0" role="listbox" aria-multiselectable="true" aria-label="File library" aria-describedby="gallery-keyboard-help"><div id="gallery-layer" role="presentation"></div></div>
  <p id="gallery-keyboard-help" class="sr-only">Use arrow keys to browse files. Press Space to preview or Shift with an arrow key to select multiple files. Press Shift+F10 for file actions.</p>
  <div id="empty" class="empty" hidden>

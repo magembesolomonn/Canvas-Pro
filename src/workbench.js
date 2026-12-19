@@ -155,7 +155,7 @@ const WorkbenchUI=(()=>{
   const summary=el('p','duplicates-summary');
   const progress=el('p','hint','');
   const list=el('div','duplicates-list');
-  d.append(intro,summary,progress,list,el('p','hint','Moving a copy to Trash is undoable with ⌘Z. “Not duplicates” remembers the group and leaves it out of later reviews.'));
+  d.append(intro,summary,progress,list,el('p','hint','Moving a copy to Trash is undoable with '+shortcutLabel('⌘Z')+'. “Not duplicates” remembers the group and leaves it out of later reviews.'));
   let timer=0;
   const formatDate=value=>{const date=new Date(value);return Number.isNaN(date.getTime())?'':date.toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'});};
   const groupCard=group=>{
@@ -209,7 +209,7 @@ const WorkbenchUI=(()=>{
         await refreshCurrent();
         card.remove();
         paintSummary();
-        notify((ids.length===1?'1 copy':ids.length+' copies')+' moved to Trash'+(group.savings?' · '+bytes(group.savings)+' freed':'')+' · ⌘Z to undo');
+        notify((ids.length===1?'1 copy':ids.length+' copies')+' moved to Trash'+(group.savings?' · '+bytes(group.savings)+' freed':'')+shortcutLabel(' · ⌘Z to undo'));
         if(!list.querySelector('.duplicate-group'))list.append(el('p','hint','Nothing else looks duplicated.'));
       }catch(error){
         notify(error.message||String(error));

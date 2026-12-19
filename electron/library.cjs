@@ -39,7 +39,7 @@ class Library {
   }
   list(ids,limit=0,offset=0) { const where=ids?' WHERE assets.id IN ('+ids.map(()=>'?').join(',')+')':'';const params=[...(ids||[])];let sql='SELECT assets.*, assets.rowid AS importOrder, aspect_ratios.ratio AS aspectRatio, capture_metadata.json AS captureJSON, asset_analysis.summary AS smartJSON FROM assets LEFT JOIN aspect_ratios ON assets.id=aspect_ratios.id LEFT JOIN capture_metadata ON assets.id=capture_metadata.id LEFT JOIN asset_analysis ON assets.id=asset_analysis.id'+where+' ORDER BY imported DESC, assets.rowid DESC';if(Number.isFinite(limit)&&limit>0){sql+=' LIMIT ?';params.push(Math.floor(limit));}else if(offset>0){sql+=' LIMIT -1';}if(Number.isFinite(offset)&&offset>0){sql+=' OFFSET ?';params.push(Math.floor(offset));}return this.db.prepare(sql).all(...params).map(a => ({ ...a, captureMetadata: a.captureJSON?JSON.parse(a.captureJSON):null, captureJSON:undefined,smart:a.smartJSON?JSON.parse(a.smartJSON):null,smartJSON:undefined, tags: JSON.parse(a.tags), folders: JSON.parse(a.folders) })); }
   ftsAvailable(){if(this.ftsReady)return true;try{if(this.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='smart_fts'").get())this.ftsReady=true;}catch{}return !!this.ftsReady;}
-  page({view='all',folder='',tag='',sort='new',query='',matches=[],extensions=[],bookmark='',excludeBookmarks=false,other=false,knownExtensions=[],offset=0,limit=120,cursor=null}={}){
+  page({view='all',tagOverview=false,folder='',tag='',sort='new',query='',matches=[],extensions=[],bookmark='',excludeBookmarks=false,other=false,knownExtensions=[],offset=0,limit=120,cursor=null}={}){
     const where=['a.trash=?'],params=[view==='trash'?1:0];
     const clause=(sql,...values)=>{where.push(sql);params.push(...values);};
     if(view==='favorites')clause('a.favorite=1');
@@ -79,6 +79,19 @@ class Library {
     const condition=' WHERE '+where.join(' AND ');
     const order={new:'a.imported DESC,a.rowid DESC',old:'a.imported ASC,a.rowid ASC',name:'a.name COLLATE NOCASE,a.rowid DESC','name-desc':'a.name COLLATE NOCASE DESC,a.rowid DESC',size:'a.size DESC,a.imported DESC,a.rowid DESC','size-asc':'a.size ASC,a.imported DESC,a.rowid DESC',kind:'a.ext COLLATE NOCASE,a.name COLLATE NOCASE',rating:'a.rating DESC,a.imported DESC,a.rowid DESC'};
     const orderSql=Object.hasOwn(order,sort)?order[sort]:order.new;
+    if(tagOverview&&view==='tags'&&!tag){
+      const cards=new Map();
+      const rows=this.db.prepare('SELECT a.id,a.ext,a.tags FROM assets a'+condition+' ORDER BY '+orderSql);
+      for(const {id,ext,tags} of rows.iterate(...params)){
+        for(const name of new Set(JSON.parse(tags))){
+          if(!cards.has(name))cards.set(name,{name,count:0,previews:[]});
+          const card=cards.get(name);
+          card.count++;
+          if(card.previews.length<3)card.previews.push({id,ext});
+        }
+      }
+      return {assets:[],total:0,nextCursor:null,tagCards:[...cards.values()]};
+    }
     const keyset=sort==='new'&&cursor&&typeof cursor==='object'&&typeof cursor.imported==='string'&&Number.isFinite(Number(cursor.rowid));
     const cursorSql=keyset?' AND (a.imported < ? OR (a.imported = ? AND a.rowid < ?))':'';
     const cursorParams=keyset?[cursor.imported,cursor.imported,Number(cursor.rowid)]:[];

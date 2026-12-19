@@ -912,17 +912,71 @@ body.light-mode .chip button:hover {
   color: #d79b9b;
 }
 .tags-bar {
-  padding: 7px 22px 12px;
-  display: flex;
-  gap: 7px;
-  flex-wrap: wrap;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 204px), 1fr));
+  align-content: start;
+  gap: 24px 16px;
+  padding: 8px var(--gallery-pad) 24px;
 }
-.tags-bar button {
-  font-size: 10px;
-}
-.tags-bar button[aria-pressed="true"] {
-  background: var(--fill-active);
+.tag-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
   color: var(--text);
+}
+.tag-card,
+.tag-card:hover {
+  background: transparent;
+}
+.tag-card:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 4px;
+}
+.tag-cover {
+  display: grid;
+  grid-template-columns: 2fr 1fr;
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  gap: 1px;
+  aspect-ratio: 3 / 2;
+  width: 100%;
+  overflow: hidden;
+  border-radius: 14px;
+  margin-bottom: 6px;
+}
+.tag-card:hover .tag-cover {
+  opacity: .85;
+}
+.tag-tile {
+  overflow: hidden;
+  background: var(--surface-field);
+}
+.tag-tile:first-child {
+  grid-row: span 2;
+}
+.tag-tile img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.tag-tile .file-placeholder {
+  min-height: 0;
+}
+.tag-card strong,
+.tag-count {
+  padding-inline: 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 15px;
+}
+.tag-count {
+  color: var(--muted);
+  font-size: 12px;
 }
 .preview {
   position: fixed;

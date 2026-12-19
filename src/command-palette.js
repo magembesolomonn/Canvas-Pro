@@ -50,7 +50,7 @@
       { id: 'new-canvas', label: 'New canvas…', icon: 'canvas', group: 'Actions', run: () => click('#add-canvas') },
       { id: 'duplicate-review', label: 'Duplicate review…', icon: 'duplicates', group: 'Actions', hint: 'Settings Library', keywords: 'duplicates copies', run: () => click('#settings-duplicate-review') },
       { id: 'search', label: 'Search the library', icon: 'search', keys: '⌘ F', group: 'Actions', run: () => { if (view !== 'all') setView('all'); $('#search').focus(); } },
-      { id: 'sidebar', label: 'Toggle sidebar', icon: 'sidebar', keys: '⌘ B', group: 'View', run: () => click('#toggle-sidebar') },
+      { id: 'sidebar', label: 'Toggle sidebar', icon: 'sidebar', keys: '⌘ S', group: 'View', run: () => click('#toggle-sidebar') },
       { id: 'inspector', label: 'Toggle file details', icon: 'inspector', keys: '⌘ I', group: 'View', run: () => click('#toggle-inspector') },
       { id: 'infinite-view', label: 'Infinite canvas view', icon: 'canvas', keys: '⌥ O', group: 'View', hint: 'Settings Galleries', keywords: 'cosmos endless pan zoom', run: () => window.toggleInfiniteCanvas?.() },
       { id: 'settings', label: 'Open Settings', icon: 'settings', keys: '⌘ ,', group: 'View', run: () => click('#show-settings') },
@@ -313,7 +313,7 @@
         const text = el('span', 'command-label', entry.label);
         row.append(icon, text);
         if (entry.hint) row.append(el('span', 'command-meta', entry.hint));
-        if (entry.keys) row.append(el('kbd', '', entry.keys));
+        if (entry.keys) row.append(el('kbd', '', shortcutLabel(entry.keys)));
         row.onpointerenter = () => { active = index; mark(); };
         row.onclick = () => run(index);
         list.append(row);

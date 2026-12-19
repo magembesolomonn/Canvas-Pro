@@ -159,6 +159,10 @@ async function checkSettingsSidebar() {
   if(win.webContents.isLoading()) await new Promise(resolve=>win.webContents.once('did-finish-load',resolve));
   nativeTheme.themeSource = 'dark';
   await until(()=>run("!!$('#navigation button') && !$('.sidebar-active-pill').hidden"));
+  const keys=await run("Array.from(document.querySelectorAll('#settings-shortcuts kbd'),key=>key.textContent)");
+  assert.ok(keys.includes(windows?'Ctrl+Shift+Z':'⇧⌘Z'));
+  assert.ok(keys.includes(windows?'Alt+O':'⌥O'));
+  if(windows)assert.ok(!keys.some(key=>/[⌘⇧⌥⌫]/.test(key)));
   await checkWindowsInspector();
   const keyboardRow=await run(`(()=>{
     const rows=[...$('#navigation').querySelectorAll('button')];
