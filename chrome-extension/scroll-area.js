@@ -89,13 +89,14 @@
    area.showUntil=performance.now()+800;
    schedule();
   });
+  function dragTo(event){
+   const delta=coordinate(event)-bar.drag.start;
+   const pos=bar.drag.position+(bar.rtl?-delta:delta);
+   scrollAxis(element,horizontal,math.offset(pos,bar.maximum,bar.travel));
+   schedule();
+  }
   surface.addEventListener('pointermove',event=>{
-   if(bar.drag){
-    const delta=coordinate(event)-bar.drag.start;
-    const pos=bar.drag.position+(bar.rtl?-delta:delta);
-    scrollAxis(element,horizontal,math.offset(pos,bar.maximum,bar.travel));
-    schedule();
-   }else if(!horizontal&&bar.hover){
+   if(!bar.drag&&!horizontal&&bar.hover){
     detail.hidden=!event.target.closest('.overlay-scroll-mark');
     for(const {item,marker} of bar.markItems){
      if(item.kind!=='landmark')continue;
@@ -113,8 +114,22 @@
    const pointer=coordinate(event)-(horizontal?rect.left:rect.top)-3;
    const pos=bar.rtl?bar.trackLength-pointer:pointer;
    if(pos>=bar.position&&pos<=bar.position+bar.length){
-    bar.drag={start:coordinate(event),position:bar.position};
-    surface.setPointerCapture(event.pointerId);
+    const controller=new AbortController();
+    const pointerId=event.pointerId;
+    const options={capture:true,signal:controller.signal};
+    bar.drag={start:coordinate(event),position:bar.position,pointerId,controller};
+    window.addEventListener('pointermove',move=>{
+     if(move.pointerId!==pointerId)return;
+     if(move.buttons&1)dragTo(move);else release();
+    },options);
+    window.addEventListener('pointerup',up=>{
+     if(up.pointerId!==pointerId)return;
+     dragTo(up);
+     release();
+    },options);
+    window.addEventListener('pointercancel',cancel=>{if(cancel.pointerId===pointerId)release();},options);
+    window.addEventListener('blur',release,options);
+    surface.setPointerCapture(pointerId);
    }else{
     const direction=pos<bar.position?-1:1;
     scrollAxis(element,horizontal,axisValues(element,horizontal).value+direction*axisValues(element,horizontal).view*.9,true);
@@ -123,14 +138,18 @@
    schedule();
   });
   function release(){
+   const drag=bar.drag;
    bar.drag=null;
+   if(drag){
+    drag.controller.abort();
+    if(surface.hasPointerCapture(drag.pointerId))surface.releasePointerCapture(drag.pointerId);
+   }
    bubble.hidden=true;
    area.showUntil=performance.now()+800;
    schedule();
   }
-  surface.addEventListener('pointerup',release);
-  surface.addEventListener('pointercancel',release);
-  surface.addEventListener('lostpointercapture',release);
+  surface.addEventListener('lostpointercapture',event=>{if(!(event.buttons&1))release();});
+  bar.release=release;
   detail.hidden=bubble.hidden=true;
   return bar;
  }
@@ -218,7 +237,7 @@
  function updateBar(bar,values,rect,now,delta,marked){
   const {area,surface,thumb,horizontal}=bar;
   const {maximum,view,content,value,rtl}=values;
-  if(!rect||maximum<=1){surface.hidden=true;bar.active=false;return false;}
+  if(!rect||maximum<=1){if(bar.drag)bar.release();surface.hidden=true;bar.active=false;return false;}
   surface.hidden=false;
   const lane=area.element.matches('.select-list,.layout-menu,.command-list,.selection-menu')?10:16;
   const verticalRTL=!horizontal&&getComputedStyle(area.element).direction==='rtl';
@@ -270,7 +289,7 @@
   observeContent(area);
  }
  function remove(area){
-  for(const bar of area.bars)if(bar)bar.surface.remove();
+  for(const bar of area.bars)if(bar){if(bar.drag)bar.release();bar.surface.remove();}
   resize.unobserve(area.element);
   if(area.observedChild)resize.unobserve(area.observedChild);
   delete area.element.dataset.scrollManaged;
@@ -303,12 +322,12 @@
     delete element.dataset.scrollManaged;
     delete element.dataset.scrollVertical;
     delete element.dataset.scrollHorizontal;
-    for(const bar of area.bars)if(bar)bar.surface.hidden=true;
+    for(const bar of area.bars)if(bar){if(bar.drag)bar.release();bar.surface.hidden=true;}
     continue;
    }
    if(!element.hasAttribute('data-scroll-managed'))element.dataset.scrollManaged='';
    const rect=visibleRect(element);
-   if(!rect){for(const bar of area.bars)if(bar)bar.surface.hidden=true;continue;}
+   if(!rect){for(const bar of area.bars)if(bar){if(bar.drag)bar.release();bar.surface.hidden=true;}continue;}
    const computed=getComputedStyle(element);
    const allowed=[computed.overflowY,computed.overflowX].map(overflow=>isRoot(element)||/^(auto|scroll|overlay)$/.test(overflow));
    const axes=[axisValues(element,false),axisValues(element,true)];

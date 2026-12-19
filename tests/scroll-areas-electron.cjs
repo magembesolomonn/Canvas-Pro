@@ -50,9 +50,14 @@ const {app,BrowserWindow}=require('electron');
  await dbg.sendCommand('Input.dispatchMouseEvent',{type:'mouseMoved',...point,button:'none',buttons:0});
  await dbg.sendCommand('Input.dispatchMouseEvent',{type:'mousePressed',...point,button:'left',buttons:1,clickCount:1});
  await until("document.querySelectorAll('.overlay-scrollbar.vertical')[1].classList.contains('dragging')");
+ await dbg.sendCommand('Input.dispatchMouseEvent',{type:'mouseMoved',x:point.x,y:point.y+1,button:'none',buttons:1});
+ await run(`(()=>{
+  const bar=document.querySelectorAll('.overlay-scrollbar.vertical')[1];
+  if(bar.hasPointerCapture(1))bar.releasePointerCapture(1);
+ })()`);
  await dbg.sendCommand('Input.dispatchMouseEvent',{type:'mouseMoved',x:point.x,y:point.y+70,button:'none',buttons:1});
- await dbg.sendCommand('Input.dispatchMouseEvent',{type:'mouseReleased',x:point.x,y:point.y+70,button:'left',buttons:0,clickCount:1});
  await until("document.querySelector('.settings-scroll').scrollTop>300");
+ await dbg.sendCommand('Input.dispatchMouseEvent',{type:'mouseReleased',x:point.x,y:point.y+70,button:'left',buttons:0,clickCount:1});
  assert.equal(await run("document.querySelector('.settings-scroll').clientWidth"),240);
  await dbg.sendCommand('Emulation.setEmulatedMedia',{features:[{name:'forced-colors',value:'active'}]});
  await until("!document.querySelector('.gallery').hasAttribute('data-scroll-managed')");
