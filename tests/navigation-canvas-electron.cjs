@@ -168,5 +168,15 @@ async function poll(check){
  })()`);
  console.log('CANVAS_SHOW_IN_LIBRARY',JSON.stringify(revealed));
  assert.deepEqual(revealed,{unfiltered:{selected:true,inViewport:true},filtered:{selected:true,inViewport:true}});
+ await run("setView('tags',null,false,{clearSearch:true})");
+ await poll(loaded);
+ win.setSize(1400,780);
+ win.webContents.debugger.attach();
+ await win.webContents.debugger.sendCommand("Emulation.setFocusEmulationEnabled",{enabled:true});
+ await poll(()=>run("document.hasFocus()&&!$('.sidebar').inert"));
+ const checkShortcutFocus=require('./shortcut-focus.cjs');
+ await checkShortcutFocus(run,'.tag-card');
+ await checkShortcutFocus(run,'#navigation button[aria-label="Tags"]');
+ win.webContents.debugger.detach();
  app.quit();
 })().catch(error=>{console.error(error);app.exit(1);});

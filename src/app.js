@@ -1449,6 +1449,12 @@ function toggleInfiniteCanvas(){
  window.InfiniteCanvas?.toggle();
 }
 window.toggleInfiniteCanvas=toggleInfiniteCanvas;
+document.addEventListener('pointerdown',()=>document.body.classList.remove('tab-navigation'),true);
+document.addEventListener('keydown',event=>{
+ if(!['Shift','Control','Alt','Meta'].includes(event.key)){
+  document.body.classList.toggle('tab-navigation',event.key==='Tab');
+ }
+},true);
 document.addEventListener('keydown',e=>{
  const command=e.metaKey||e.ctrlKey,key=e.key.toLowerCase();
  const typing=e.target.matches?.('input:not([type="range"]),textarea,select,[contenteditable="true"]');

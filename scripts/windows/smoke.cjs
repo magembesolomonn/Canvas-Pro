@@ -387,6 +387,17 @@ async function exercise(testMode){
    await until(loaded+"&&visible.length===1&&visible[0].ext==='png'&&!$('#gallery').hidden",'tag results');
    await evaluate("$('#clear-result-filter').click()");
    await until(loaded+"&&!$('#tags-bar').hidden&&$('.tag-card strong').textContent==='Windows gallery'",'return to tag grid');
+   await command('Emulation.setFocusEmulationEnabled',{enabled:true});
+   const checkShortcutFocus=require('../../tests/shortcut-focus.cjs');
+   await checkShortcutFocus(evaluate,'.tag-card');
+   const drawer=await evaluate("$('.sidebar').inert");
+   if(drawer){
+    await evaluate("$('#show-sidebar').click()");
+    await until("!$('.sidebar').inert",'visible Tags sidebar row');
+   }
+   await checkShortcutFocus(evaluate,'#navigation button[aria-label="Tags"]');
+   await command('Emulation.setFocusEmulationEnabled',{enabled:false});
+   console.log('WINDOWS_SHORTCUT_FOCUS_OK');
    await evaluate("setView('all')");
    await until(loaded+"&&visible.some(a=>a.ext==='png')",'return to all files');
    console.log('WINDOWS_TAG_GALLERY_OK');

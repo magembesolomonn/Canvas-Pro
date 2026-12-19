@@ -934,9 +934,13 @@ body.light-mode .chip button:hover {
 .tag-card:hover {
   background: transparent;
 }
-.tag-card:focus-visible {
-  outline: 2px solid var(--text);
-  outline-offset: 4px;
+body :is(#tags-bar .tag-card, #navigation button, #folders button, #canvas-navigation button, #settings-dialog .settings-nav-item):focus-visible {
+  outline: none;
+}
+body.tab-navigation :is(#navigation button, #folders button, #canvas-navigation button, #settings-dialog .settings-nav-item):focus,
+body.tab-navigation .tag-card:focus strong {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 .tag-cover {
   display: grid;
