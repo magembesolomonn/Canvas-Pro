@@ -22,6 +22,7 @@ function realLibraryRoot(){
   const insert=lib.db.prepare('INSERT INTO assets(id,name,ext,size,hash,stored,created,imported) VALUES(?,?,?,?,?,?,?,?)');lib.db.exec('BEGIN');for(let i=0;i<10000;i++)insert.run(crypto.randomUUID(),'Performance fixture '+i+'.png','png',tiny.length,'fixture-'+i,'originals/fixture.png','2020-01-01','2020-01-01');lib.db.exec('COMMIT');lib.close();
   await app.whenReady();
   const win=global.assetTestWindow;if(win.webContents.isLoading())await new Promise(resolve=>win.webContents.once('did-finish-load',resolve));
+  win.webContents.setBackgroundThrottling(false);
   const errors=[];win.webContents.on('console-message',event=>{if(event.level==='error'&&!event.message.startsWith('Failed to load resource'))errors.push(event.message);});
   const evalJS=code=>win.webContents.executeJavaScript(code);
   await evalJS('refresh()');
@@ -40,7 +41,6 @@ const previous=$('#previous').getBoundingClientRect(),counter=$('#preview-index'
   const video=await evalJS("assets.find(a=>kind(a)==='video')?.id");
   if(video){const result=await evalJS(`(async()=>{select('${video}');openPreview();const m=previewPlayer.media;await new Promise((resolve,reject)=>{if(m.readyState>=1)return resolve();m.addEventListener('loadedmetadata',resolve,{once:true});m.addEventListener('error',()=>reject(new Error('Video load failed')),{once:true});});m.currentTime=Math.min(8,m.duration/2);await new Promise(resolve=>m.addEventListener('seeked',resolve,{once:true}));const info=await getMediaInfo(assetById.get('${video}'),true);return {duration:m.duration,playing:!m.paused,seek:m.currentTime,poster:info.poster,width:info.width,height:info.height};})()`);console.log('VIDEO',JSON.stringify(result));if(!result.width||!result.height)throw new Error('Video dimensions were not extracted');await evalJS('closePreview()');}
   if(video){
-    win.webContents.setBackgroundThrottling(false);
     const result=await evalJS(`(async()=>{
       setView('video');await getMediaInfo(assetById.get('${video}'),true);await new Promise(r=>setTimeout(r,300));$('#gallery').scrollTop=0;renderWindow();
       const card=document.querySelector('.card'),surface=card.querySelector('.surface');
