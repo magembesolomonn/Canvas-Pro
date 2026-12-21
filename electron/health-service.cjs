@@ -8,7 +8,7 @@ class HealthService {
   const worker=new Worker(path.join(__dirname,'health-worker.cjs'),{workerData:{root:this.root}});this.worker=worker;
   worker.on('message',message=>{if(this.worker===worker)this.publish(message);});
   worker.on('error',error=>{if(this.worker===worker)this.publish({state:'failed',error:error.message});});
-  worker.on('exit',code=>{if(this.worker===worker){this.worker=null;if(this.state.state==='running')this.publish({state:'failed',error:'The check stopped before finishing. Please try again.'});}});
+  worker.on('exit',()=>{if(this.worker===worker){this.worker=null;if(this.state.state==='running')this.publish({state:'failed',error:'The check stopped before finishing. Please try again.'});}});
   return this.state;
  }
  async cancel(){const worker=this.worker;this.worker=null;if(worker){this.publish({...this.state,state:'cancelled'});await worker.terminate();}return this.state;}

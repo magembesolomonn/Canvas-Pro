@@ -125,7 +125,7 @@
   border-radius: 14px;
   padding: 12px 16px;
   width: min(330px, 50vw);
-  font: 12px/1.45 system-ui, sans-serif;
+  font: 12px/1.45 var(--ui-font, system-ui, sans-serif);
   box-shadow: 0 6px 24px #0002;
   pointer-events: none;
   overflow-wrap: anywhere;

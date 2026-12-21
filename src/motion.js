@@ -40,5 +40,18 @@ const Motion = (() => {
     ], { duration: time, easing });
   }
 
-  return { reduced, animateNumber, revealFromTrigger };
+  function stagger(elements) {
+    if (reduced() || !elements.length) return;
+    const easing = 'cubic-bezier(0.22, 1, 0.36, 1)';
+    for (const [index, element] of elements.entries()) {
+      const delay = Math.min(index, 8) * 30;
+      element.animate([
+        { transformOrigin: 'center', transform: 'translateY(8px) scale(.98)' },
+        { transformOrigin: 'center', transform: 'none' }
+      ], { duration: 240, delay, easing, composite: 'add', fill: 'backwards' });
+      element.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160, delay, easing: 'ease-out', fill: 'backwards' });
+    }
+  }
+
+  return { reduced, animateNumber, revealFromTrigger, stagger };
 })();

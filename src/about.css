@@ -1,6 +1,8 @@
+@import url("fonts.css");
+
 :root {
   color-scheme: light dark;
-  font: 13px/1.4 system-ui, sans-serif;
+  font: 13px/1.4 var(--ui-font);
   color: light-dark(#1d1d1f, #f0f0f0);
   background: light-dark(#fafafa, #212121);
 }

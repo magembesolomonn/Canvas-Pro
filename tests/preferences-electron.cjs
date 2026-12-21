@@ -14,6 +14,26 @@ const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypt
    mode:galleryLayout,saved:localStorage.getItem('gallery-layout'),options:document.querySelectorAll('[data-view-layout="list"],#settings-layouts [data-layout="list"]').length
  })`);
  assert.deepEqual(migratedLayout,{mode:'masonry',saved:'masonry',options:0});
+ const galleryMotion=await js(`(()=>{
+  const gallery=$('#gallery');
+  const originalTop=gallery.scrollTop;
+  const previous=new Set(mounted.keys());
+  gallery.scrollTop=Math.min(layout.height-gallery.clientHeight,originalTop+gallery.clientHeight*4);
+  renderWindow();
+  const arriving=[...mounted].filter(([id])=>!previous.has(id)).map(([,card])=>card);
+  const animated=arriving.some(card=>card.getAnimations().length>0);
+  document.body.classList.add('reduce-motion');
+  gallery.scrollTop=originalTop;
+  const beforeReduced=new Set(mounted.keys());
+  renderWindow();
+  const reduced=[...mounted].filter(([id])=>!beforeReduced.has(id)).map(([,card])=>card);
+  const quiet=reduced.every(card=>card.getAnimations().length===0);
+  document.body.classList.remove('reduce-motion');
+  return {arriving:arriving.length,animated,reduced:reduced.length,quiet};
+ })()`);
+ assert.ok(galleryMotion.arriving>0&&galleryMotion.animated,JSON.stringify(galleryMotion));
+ assert.ok(galleryMotion.reduced>0&&galleryMotion.quiet,JSON.stringify(galleryMotion));
+ console.log('GALLERY_ENTRANCE_MOTION_OK',JSON.stringify(galleryMotion));
  const layouts=await js(`(async()=>{const results=[];for(const mode of ['masonry','waterfall','justified']){$('#view-menu-button').click();await new Promise(r=>setTimeout(r,20));const open=$('#view-menu').matches(':popover-open');$('#view-menu [data-view-layout='+mode+']').click();await new Promise(r=>requestAnimationFrame(r));renderWindow();results.push({mode,open,current:layout.mode,saved:localStorage.getItem('gallery-layout'),mounted:mounted.size,total:Math.max(visible.length,catalogTotal||0),checked:$('#view-menu [data-view-layout='+mode+']').getAttribute('aria-checked'),closed:!$('#view-menu').matches(':popover-open')});}return results;})()`);console.log('LAYOUT_PICKER',JSON.stringify(layouts));assert.equal(layouts.length,3);for(const result of layouts){assert.equal(result.open,true);assert.equal(result.mode,result.current);assert.equal(result.saved,result.mode);assert.equal(result.checked,'true');assert.equal(result.closed,true);
   assert.ok(result.total>10000&&result.mounted<100);}
  const sort=await js(`(async()=>{const old=await api.libraryPage({limit:1,sort:'old'});const fresh=await api.libraryPage({limit:1,sort:'new'});return {oldest:old.assets?.[0]?.id,newest:fresh.assets?.[0]?.id,oldImported:old.assets?.[0]?.imported,newImported:fresh.assets?.[0]?.imported,oldTotal:old.total,newTotal:fresh.total};})()`);console.log('IMPORT_SORT',JSON.stringify(sort));assert.equal(sort.oldest,first);assert.equal(sort.newest,last);await js("$('#sort').value='old';localStorage.setItem('sort-order','old');");
@@ -48,7 +68,7 @@ const before=await js("document.body.classList.contains('hide-sidebar')");shortc
   await SettingsUI.updateCheckInFlight;
   const notice=$('#sidebar-update');
   notice.focus();notice.click();
-  const result={visible:!notice.hidden,title:notice.title,pane:SettingsUI.currentPane,
+  const result={visible:!notice.hidden,title:notice.dataset.hoverLabel,pane:SettingsUI.currentPane,
    action:$('#settings-check-updates').textContent,downloads,installs,passive};
   await SettingsUI.checkUpdates();
   result.installsAfterCheck=installs;
@@ -83,11 +103,13 @@ const before=await js("document.body.classList.contains('hide-sidebar')");shortc
  console.log('SIDEBAR_UPDATE_AND_ACCESSIBILITY_OK');
  const glass=await js(`(async()=>{const state=await api.appearanceState();applyAppearance(state);return {state,enabled:document.body.classList.contains('native-glass'),background:getComputedStyle($('.sidebar')).backgroundColor,main:getComputedStyle($('main')).backgroundColor,window:getComputedStyle(document.body).backgroundColor};})()`);console.log('SIDEBAR_SOLID',JSON.stringify(glass));assert.equal(glass.enabled,false,'The window still paints a translucent sidebar.');assert.equal(glass.state.nativeGlass,undefined,'The appearance state still carries a glass choice.');assert.equal(glass.state.reducedTransparency,undefined,'The appearance state still carries a transparency choice.');assert.equal(glass.background,'rgb(33, 33, 33)');assert.equal(glass.main,'rgba(0, 0, 0, 0)');
 assert.equal(glass.window,'rgb(10, 10, 10)');
+ const darkSettings=await js(`(()=>{SettingsUI.open('library');const read=selector=>getComputedStyle($(selector)).backgroundColor;const palette={rail:read('.settings-sidebar'),content:read('.settings-body'),card:read('.settings-card'),selected:read('.settings-nav-item.active')};$('#settings-dialog').close();return palette;})()`);
+ assert.deepEqual(darkSettings,{rail:'rgb(39, 39, 40)',content:'rgb(34, 34, 35)',card:'rgb(37, 37, 38)',selected:'rgb(53, 53, 55)'});
  await js(`(async()=>{const wait=ms=>new Promise(r=>setTimeout(r,ms));pagedCatalog=true;catalogKey='';$('#search').value='Layout example';render();for(let i=0;i<50&&!document.querySelector('.card-surface');i++)await wait(40);$('#view-menu-button').click();})()`);await wait(150);fs.writeFileSync('/private/tmp/canvas-layout-picker.png',(await win.webContents.capturePage()).toPNG());await js(`$('#view-menu').hidePopover();setGalleryLayout('justified')`);await wait(120);fs.writeFileSync('/private/tmp/canvas-justified-view.png',(await win.webContents.capturePage()).toPNG());
  await js(`(async()=>{await api.appearanceSet({theme:'light'});await new Promise(r=>setTimeout(r,120));$('#view-menu-button').click();})()`);await wait(200);fs.writeFileSync('/private/tmp/canvas-layout-picker-light.png',(await win.webContents.capturePage()).toPNG());
  const lightPalette=await js(`(()=>{const read=selector=>{const node=$(selector);return node?getComputedStyle(node).backgroundColor:'missing:'+selector};return {sidebar:read('.sidebar'),inspector:read('#inspector'),main:read('main'),menu:read('#view-menu'),card:read('.card-surface'),body:read('body')};})()`);console.log('LIGHT_PALETTE',JSON.stringify(lightPalette));
 
-assert.equal(lightPalette.sidebar,'rgb(247, 247, 247)');assert.equal(lightPalette.inspector,'rgb(247, 247, 247)');assert.equal(lightPalette.main,'rgba(0, 0, 0, 0)');assert.equal(lightPalette.menu,'rgb(255, 255, 255)');assert.equal(lightPalette.card,'rgb(255, 255, 255)');assert.equal(lightPalette.body,'rgb(255, 255, 255)');
+assert.equal(lightPalette.sidebar,'rgb(242, 242, 242)');assert.equal(lightPalette.inspector,'rgb(242, 242, 242)');assert.equal(lightPalette.main,'rgba(0, 0, 0, 0)');assert.equal(lightPalette.menu,'rgb(255, 255, 255)');assert.equal(lightPalette.card,'rgb(255, 255, 255)');assert.equal(lightPalette.body,'rgb(255, 255, 255)');
  await js(`(()=>{$('#view-menu').hidePopover();SettingsUI.open('about');SettingsUI.pendingUpdateVersion='1.1.4';SettingsUI.updateProgress({phase:'download',percent:42,received:1,total:2});})()`);await wait(200);const alignment=await js(`(()=>{
   const rect=id=>document.getElementById(id).getBoundingClientRect();
   const button=rect('settings-check-updates'),status=rect('settings-update-status'),bar=rect('settings-update-progress');
@@ -96,6 +118,32 @@ assert.equal(lightPalette.sidebar,'rgb(247, 247, 247)');assert.equal(lightPalett
    inset:bar.width<=360&&bar.width<=row.width*0.8};
  })()`);
  assert.deepEqual(alignment,{aligned:true,stacked:true,inset:true});
+ const settingsPalette=await js(`(()=>{
+  const read=(selector,property)=>getComputedStyle($(selector))[property];
+  const search=$('#settings-search');
+  search.focus();
+  const focus=read('.settings-search','borderColor');
+  search.blur();
+  return {rail:read('.settings-sidebar','backgroundColor'),content:read('.settings-body','backgroundColor'),card:read('.settings-card','backgroundColor'),selected:read('.settings-nav-item.active','backgroundColor'),search:read('.settings-search','backgroundColor'),focus};
+ })()`);
+ assert.deepEqual(settingsPalette,{rail:'rgb(242, 242, 242)',content:'rgb(255, 255, 255)',card:'rgb(242, 242, 242)',selected:'rgb(229, 229, 229)',search:'rgb(255, 255, 255)',focus:'rgb(104, 104, 104)'});
+ const settingsNavigation=await js(`(async()=>{
+  SettingsUI.show('library');SettingsUI.show('appearance');
+  const previews=[...$('#settings-theme').querySelectorAll('.settings-theme-preview')];
+  const previewLayout=previews.length===3&&previews.every(preview=>preview.getBoundingClientRect().width>0);
+  const intro=$('#settings-pane-appearance .settings-intro');
+  const introduction=intro.querySelector('h3').textContent==='Appearance'&&!intro.querySelector('.settings-category-icon');
+  const icons=[...document.querySelectorAll('.settings-sidebar .settings-nav-icon .sf-symbol,.settings-history .sf-symbol')];
+  const loaded=await Promise.all(icons.map(async icon=>{const image=new Image();image.src=icon.style.getPropertyValue('--symbol').split('"')[1];await image.decode();return image.naturalWidth>0;}));
+  const iconAssets=loaded.length===9&&loaded.every(Boolean);
+  const monochrome=[...document.querySelectorAll('.settings-nav-icon')].every(icon=>getComputedStyle(icon).backgroundColor==='rgba(0, 0, 0, 0)'&&getComputedStyle(icon).color===getComputedStyle(icon.parentElement).color);
+  $('#settings-back').click();const back=SettingsUI.currentPane==='library'&&!$('#settings-forward').disabled;
+  $('#settings-forward').click();const forward=SettingsUI.currentPane==='appearance'&&$('#settings-forward').disabled;
+  $('#settings-back').click();SettingsUI.show('galleries');const branch=$('#settings-forward').disabled;
+  SettingsUI.show('about');
+  return {previewLayout,introduction,iconAssets,monochrome,back,forward,branch};
+ })()`);
+ assert.deepEqual(settingsNavigation,{previewLayout:true,introduction:true,iconAssets:true,monochrome:true,back:true,forward:true,branch:true});
  fs.writeFileSync('/private/tmp/canvas-settings-update-light.png',(await win.webContents.capturePage()).toPNG());await js(`(()=>{$('#settings-dialog').close();$('#settings-update-progress').hidden=true;$('#settings-update-status').textContent='';SettingsUI.pendingUpdateVersion='';})()`);
  await js(`(async()=>{await api.appearanceSet({theme:'system'});})()`);await wait(100);
  win.webContents.reload();await new Promise(r=>win.webContents.once('did-finish-load',r));await js('refresh()');const persisted=await js(`({layout:galleryLayout,sort:$('#sort').value,mode:layout.mode})`);assert.deepEqual(persisted,{layout:'justified',sort:'old',mode:'justified'});console.log('PERSISTED_VIEW',JSON.stringify(persisted));assert.deepEqual(errors,[]);console.log('PREFERENCES_OK');app.quit();

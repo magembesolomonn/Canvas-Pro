@@ -66,7 +66,7 @@ function renderHealth(state=latestHealth){
  else summary.textContent='Ready to check your library.';
  const list=$('#health-issues');list.replaceChildren();
  const labels={missing:'Missing original',mismatch:'Hash or size differs',unsafe:'Unexpected file location',unreadable:'Could not read file',changed:'Changed during check'};
- for(const issue of (result?.issues||[]).slice(0,100)){const row=el('div','health-issue');row.append(el('strong','',issue.name),el('span','hint',labels[issue.type]||issue.type));row.title=issue.detail;if(issue.type==='missing')row.append(action('Locate original…',()=>WorkbenchUI.recovery(issue)));list.append(row);}
+ for(const issue of (result?.issues||[]).slice(0,100)){const row=el('div','health-issue');row.append(el('strong','',issue.name),el('span','hint',labels[issue.type]||issue.type));if(issue.detail){const details=el('details','health-issue-detail');details.append(el('summary','','Details'),el('p','hint',issue.detail));row.append(details);row.title=issue.detail;}if(issue.type==='missing')row.append(action('Locate original…',()=>WorkbenchUI.recovery(issue)));list.append(row);}
  if(result?.issues.length>100)list.append(el('p','hint','Showing the first 100 issues. No files have been changed.'));
 }
 function initReliabilityUI(){

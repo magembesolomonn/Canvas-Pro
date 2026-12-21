@@ -94,11 +94,11 @@ const word=await wordFrame.executeJavaScript(`(()=>{
  const pages=[...document.querySelectorAll('#word-pages section')];
  const title=[...pages.at(-1).querySelectorAll('p')].find(p=>p.textContent==='Formatted title');
  const runStyle=getComputedStyle(title.firstElementChild);
- return {pages:pages.length,beginning:pages[0].textContent.includes('First paragraph'),title:getComputedStyle(title).textAlign,
+ return {pages:pages.map(page=>page.dataset.pageNumber),beginning:pages[0].textContent.includes('First paragraph'),title:getComputedStyle(title).textAlign,
   color:runStyle.color,font:runStyle.fontSize,paper:getComputedStyle(pages[0]).backgroundColor,
   table:pages.at(-1).querySelector('td')?.textContent,sandbox:!!window.library};
 })()`);
-assert.deepEqual(word,{pages:2,beginning:true,title:'center',color:'rgb(0, 85, 170)',font:'32px',paper:'rgb(255, 255, 255)',table:'Table cell',sandbox:false});
+assert.deepEqual(word,{pages:['1','2'],beginning:true,title:'center',color:'rgb(0, 85, 170)',font:'32px',paper:'rgb(255, 255, 255)',table:'Table cell',sandbox:false});
 await run("$('#preview-content .word-preview-frame').style.width='420px'");
 assert.ok(await waitFor(()=>wordFrame.executeJavaScript(`(()=>{
  const page=document.querySelector('#word-pages section').getBoundingClientRect();
@@ -123,7 +123,7 @@ await run(`api.importPaths(${JSON.stringify([layoutFixture])},null).then(()=>ref
 await run("select(assets.find(asset=>asset.name==='Floating Word layout.docx').id);openPreview()");
 assert.ok(await waitFor(()=>run("!!$('#preview-content .word-preview-frame:not([hidden])')")),'System Word layout preview did not load');
 const systemWordFrame=win.webContents.mainFrame.frames.find(frame=>frame.url==='asset://word-viewer/');
-assert.ok(await systemWordFrame.executeJavaScript("document.querySelector('.system-word-pages')?.textContent.includes('Floating title')"),'The system layout should preserve floating text boxes');
+assert.ok(await systemWordFrame.executeJavaScript("document.querySelector('.system-word-pages [data-page-number=\"1\"]')?.textContent.includes('Floating title')"),'The system layout should preserve floating text boxes');
 assert.ok(await run(`(()=>{
  const controls=$('#preview-content .reader-toolbar');
  const previous=document.body.classList.contains('light-mode');

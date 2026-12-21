@@ -142,3 +142,26 @@ test('unnamed and missed file events reconcile originals while access errors lea
     fs.rmSync(temp,{recursive:true,force:true});
   }
 });
+
+test('losing access to the originals directory mid-scan leaves the library intact', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'canvas-unplug-'));
+  const library = new Library(root);
+  let watch;
+  t.after(() => { watch?.close(); library.close(); fs.rmSync(root, {recursive:true, force:true}); });
+  const file = path.join(root, 'photo.png');
+  fs.writeFileSync(file, 'original bytes');
+  const {imported:id} = await library.importFile(file);
+  const original = library.file(id);
+  const directory = path.dirname(original);
+  const access = fs.promises.access;
+  t.mock.method(fs.promises, 'access', async pathToCheck => {
+    if (path.basename(pathToCheck) === path.basename(original)) fs.renameSync(directory, path.join(root, 'offline'));
+    return access(pathToCheck);
+  });
+  t.mock.method(fs, 'watch', () => ({on(){}, close(){}}));
+  watch = createOriginalsWatch({library});
+  assert.deepEqual(await watch.scan(), []);
+  assert.equal(fs.existsSync(directory), false);
+  assert.equal(library.asset(id).trash, 0);
+  assert.equal(library.asset(id).missing, 0);
+});

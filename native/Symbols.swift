@@ -69,6 +69,7 @@ let folder = args[1]
 var symbols:[String:String]=["loop":"repeat","canvas":"square.dashed","hand":"hand.draw","cursor":"cursorarrow","text":"textformat","rectangle":"rectangle","ellipse":"circle","undo":"arrow.uturn.backward","redo":"arrow.uturn.forward","chevronLeft":"chevron.left","chevronRight":"chevron.right","settings":"gearshape","health":"checkmark.shield","grid":"square.grid.2x2","layout":"rectangle.3.group","folder":"folder","image":"photo","video":"film","audio":"waveform","star":"star","tag":"tag","trash":"trash","link":"link","play":"play.fill","pause":"pause.fill","volume":"speaker.wave.2","mute":"speaker.slash","expand":"arrow.up.left.and.arrow.down.right","file":"doc","sidebar":"sidebar.left","plus":"plus","search":"magnifyingglass","camera":"camera","book":"book","sparkles":"sparkles","archive":"tray","download":"arrow.down.to.line","export":"square.and.arrow.up","keyboard":"keyboard","close":"xmark","reload":"arrow.clockwise"]
 symbols["pencil"]="pencil.tip"
 symbols["arrow"]="arrow.up.right"
+symbols["globe"]="globe"
 symbols["sticky"]="note.text"
 symbols["list"]="list.bullet"
 symbols["filter"]="line.3.horizontal.decrease.circle"

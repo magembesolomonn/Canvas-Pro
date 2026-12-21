@@ -61,7 +61,7 @@ const SmartSearch=(()=>{
        if(!canIndex())break;
        if(workChanged)continue;
        if(work.paused){
-         const reason={manual:'manually',battery:'while on battery power',thermal:'while the Mac cools down',active:'until the Mac is idle'}[work.paused];
+         const reason={manual:'manually',battery:'while on battery power',thermal:'while the computer cools down',active:'until the computer is idle'}[work.paused];
          updateStatus('Background indexing paused '+reason);
          break;
        }
@@ -84,7 +84,7 @@ const SmartSearch=(()=>{
        if(!work.ids){
          retryAt=work.retryAt;
          waitingForVisualRetry=!!retryAt;
-         updateStatus(descriptionError?'File naming paused: '+descriptionError.message:retryAt?'Some images could not be indexed · waiting to retry':'Local models ready · files stay on this Mac');
+         updateStatus(descriptionError?'File naming paused: '+descriptionError.message:retryAt?'Some images could not be indexed · waiting to retry':'Local models ready · files stay on this computer');
          break;
        }
        waitingForVisualRetry=false;
@@ -150,7 +150,7 @@ const SmartSearch=(()=>{
    const button=$('#ai-activity');
    if(!button||!lastIndexState)return;
    const state=lastIndexState,reason=state.paused?'manual':state.powerPause;
-   const labels={manual:'Paused manually',battery:'Waiting for power',thermal:'Waiting for Mac to cool',active:'Waiting for 1 minute of idle time'};
+   const labels={manual:'Paused manually',battery:'Waiting for power',thermal:'Waiting for the computer to cool',active:'Waiting for 1 minute of idle time'};
    const remaining=Math.max(0,state.total-state.indexed);
    const label=button.querySelector('.ai-activity-label');
    if(label)label.textContent=labels[reason]||(indexing?'Indexing images…':state.running?'Reading files…':remaining?'AI · '+remaining+' left':enabled&&waitingForVisualRetry?'AI · Retry pending':'AI · Ready');
@@ -160,14 +160,16 @@ const SmartSearch=(()=>{
  const box=el('section','smart-settings');
  const progress=el('p','hint');progress.id='smart-index-progress';
  const modelStatus=el('p','hint');modelStatus.id='smart-search-status';
- const pause=action('Pause background indexing',async()=>{const state=await api.smartState(),next=await api.smartPause(!state.paused);pause.textContent=next.paused?'Resume background indexing':'Pause background indexing';});
- const idle=el('input');idle.type='checkbox';
+ const pause=el('input','settings-switch');pause.type='checkbox';pause.setAttribute('role','switch');
+ const pauseLabel=el('label','ai-idle-policy');pauseLabel.append(pause,el('span','','Pause background indexing'));
+ pause.onchange=()=>safe(async()=>{lastIndexState=await api.smartPause(pause.checked);pause.checked=lastIndexState.paused;updateActivityLabel();});
+ const idle=el('input','settings-switch');idle.type='checkbox';idle.setAttribute('role','switch');
  const idleLabel=el('label','ai-idle-policy');idleLabel.append(idle,el('span','','Only while idle and plugged in'));
  idle.onchange=()=>safe(async()=>{lastIndexState=await api.smartIdlePolicy(idle.checked);updateActivityLabel();});
  const retry=action('Retry failed indexing',async()=>{await api.workbench('retry-index');});
  const statusHeading = el('strong', 'smart-settings-heading', 'Status');
  const actions=el('div','settings-ai-actions');
- actions.append(pause,retry);
+ actions.append(retry);
  const MODELS=[
   {name:'clip',title:'Visual similarity',size:'156 MB',icon:'sparkles',
    detail:'Powers Find similar and tag suggestions by comparing images with CLIP vectors.'},
@@ -218,7 +220,7 @@ const SmartSearch=(()=>{
  }).catch(()=>{});
  modelsSection.append(modelsLabel,modelsBox);
  $('#settings-local-intelligence').after(modelsSection);
- box.append(statusHeading,progress,modelStatus,actions,idleLabel);$('#settings-local-intelligence').append(box);
+ box.append(statusHeading,progress,modelStatus,pauseLabel,idleLabel,actions);$('#settings-local-intelligence').append(box);
  api.onSmartWork(wakeIndex);
  api.onModelProgress(model=>{paintModel(model);if(model.state==='ready')start([model]);updateStatus(model.state==='downloading'?('Downloading '+(model.model||model.name)+' · '+Math.round(model.bytes/Math.max(1,model.total)*100)+'%'):model.error||status);});
  api.onSmartChanged(({id,smart,name})=>{const a=assetById.get(id);if(!a)return;a.smart=smart;if(name&&name!==a.name){a.name=name;const card=mounted.get(id);const label=card?.querySelector('.card-name');if(label)label.textContent=name;card?.setAttribute('aria-label',name);}a.searchText=SmartCards.enrichSearch(a);if(SmartCards.isNote(a)){const card=mounted.get(id),surface=card?.querySelector('.card-surface');if(surface&&!surface.querySelector('.smart-note-card')){surface.querySelector('img,.file-placeholder')?.remove();surface.prepend(SmartCards.fileVisual(a));layoutDirty=true;scheduleGallery();}}const active=document.activeElement;
@@ -233,10 +235,10 @@ const SmartSearch=(()=>{
    try{
      const state=lastIndexState=await api.smartState();
      idle.checked=state.idleOnly;
-     const reason={battery:'On battery power',thermal:'Mac temperature is high',active:'Mac is in use',manual:'Paused manually'}[state.paused?'manual':state.powerPause];
+     const reason={battery:'On battery power',thermal:'Computer temperature is high',active:'Computer is in use',manual:'Paused manually'}[state.paused?'manual':state.powerPause];
      const remaining=Math.max(0,state.total-state.indexed);
      progress.textContent=(reason|| (indexing?'Indexing images':state.running?'Reading files':remaining?'Waiting to index':'Local analysis complete'))+' · '+remaining+' files left'+(modelReady?' · '+state.visualRemaining+' visual embeddings left':'')+(state.failed?' · '+state.failed+' unavailable':'');
-     pause.textContent=state.paused?'Resume background indexing':'Pause background indexing';
+     pause.checked=state.paused;
      updateActivityLabel();
    }finally{polling=false;}
  }

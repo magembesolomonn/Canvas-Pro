@@ -116,6 +116,7 @@ async function paintDocument(event){
    sections=[...pages.querySelectorAll('.docx-wrapper > section')];
   }
   if(!sections.length)throw Error('The document has no pages.');
+  sections.forEach((page,index)=>{page.dataset.pageNumber=String(index+1);});
   fit();
   parent.postMessage('word-preview-ready','*');
  }catch{

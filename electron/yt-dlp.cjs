@@ -152,7 +152,7 @@ class YtDlp {
   async download(url,outputDir,{signal,onProgress,title}={}){
     const bin=await this.ensure(signal);
     await fs.promises.mkdir(outputDir,{recursive:true});
-    let ffmpeg=null;
+    let ffmpeg;
     try{ ffmpeg=await this.ensureFFmpeg(signal); }catch{ ffmpeg=findSystemFFmpeg(); }
     const isYT=isYouTube(url);
     const base=['--no-playlist','--no-warnings','--newline','--no-colors',

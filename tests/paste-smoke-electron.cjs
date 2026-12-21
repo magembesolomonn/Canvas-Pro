@@ -1,5 +1,15 @@
 process.env.ASSET_TEST_MODE='1';process.env.AGAGWU_DATA_DIR='/private/tmp/asset-paste-test-'+Date.now();
-const {app,ClipboardItem,nativeImage,clipboard,shell}=require('electron');const assert=require('node:assert/strict'),path=require('node:path'),http=require('node:http');const {clipboardData}=require('../electron/clipboard-data.cjs');const {importBuffer,importURL}=require(process.env.ASSET_LIBRARY_MAIN||'../electron/main.cjs');
+const {app,ClipboardItem,nativeImage,clipboard,shell}=require('electron');const assert=require('node:assert/strict'),path=require('node:path'),http=require('node:http');const {clipboardData}=require('../electron/clipboard-data.cjs');
+const childProcess=require('node:child_process'),{promisify}=require('node:util');
+const originalExecFile=childProcess.execFile,originalRun=promisify(originalExecFile);
+function isolatedExecFile(...args){return originalExecFile(...args);}
+isolatedExecFile[promisify.custom]=(file,args,...options)=>{
+ if(file==='/usr/bin/osascript'&&args.some(argument=>argument.includes('NSFilenamesPboardType')))return Promise.resolve({stdout:'[]',stderr:''});
+ return originalRun(file,args,...options);
+};
+childProcess.execFile=isolatedExecFile;
+const {importBuffer,importURL}=require(process.env.ASSET_LIBRARY_MAIN||'../electron/main.cjs');
+childProcess.execFile=originalExecFile;
 (async()=>{await app.whenReady();const png=nativeImage.createFromPath(path.join(__dirname,'fixtures/Landscape.png')).toPNG();
 const data=await clipboardData({read:async()=>[new ClipboardItem({'image/png':new Blob([new Uint8Array(png)],{type:'image/png'})})],readText:async()=>''});const image=nativeImage.createFromBuffer(data.image.buffer);if(image.isEmpty())throw new Error('Actual ClipboardItem image failed');const imageResult=await importBuffer(image.toPNG(),'Web clipboard.png',null);if(imageResult.imported!==1)throw new Error('Clipboard image import failed');
 const win=global.assetTestWindow;
@@ -36,7 +46,7 @@ try{
   return [Boolean(media.compareDocumentPosition(name)&Node.DOCUMENT_POSITION_FOLLOWING),parseFloat(getComputedStyle(name).fontSize)<16,url.value,url.readOnly];
  })()`),[true,true,source,true]);
  assert.deepEqual(await run(`[...document.querySelectorAll('.inspector-source button .sf-symbol')].map(icon=>
-  [icon.offsetWidth,icon.offsetHeight,icon.parentElement.offsetWidth])`),[[14,14,32],[14,14,32]]);
+  [icon.offsetWidth,icon.offsetHeight,icon.parentElement.offsetWidth,icon.style.getPropertyValue('--symbol').includes('name=globe')])`),[[16,16,32,true]]);
  await run("$('.inspector-name-input').select()");
  await win.webContents.insertText('New picture name');
  win.webContents.sendInputEvent({type:'keyDown',keyCode:'Return'});
@@ -46,7 +56,7 @@ try{
  await win.webContents.insertText('Discard this name');
  win.webContents.sendInputEvent({type:'keyDown',keyCode:'Escape'});
  assert.equal(await run("$('.inspector-name-input').value"),'New picture name');
- await run("$('.inspector-source [aria-label=\"Copy source URL\"]').click()");
+ await run(`handleContextAction({action:'copy-source',ids:['${id}']})`);
  await until(async()=>await clipboard.readText()===source);
  await run("$('.inspector-source [aria-label=\"Open source in browser\"]').click()");
  await until(()=>opened===source);

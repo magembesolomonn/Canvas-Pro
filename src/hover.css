@@ -1,0 +1,53 @@
+#canvas-hover-label {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 5px 8px;
+  max-width: min(280px, 90vw);
+  box-sizing: border-box;
+  border: 1px solid var(--line-field, #ffffff25);
+  border-radius: 6px;
+  background: var(--window-surface, #181818);
+  color: var(--text, #f5f5f5);
+  font: 12px/1.35 var(--ui-font);
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  opacity: 0;
+}
+#canvas-hover-label.visible {
+  opacity: 1;
+}
+.tile-play {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  z-index: 4;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  padding: 6px;
+  background: var(--window-surface);
+  color: var(--text);
+  opacity: 0;
+}
+.tile-play svg { width: 16px; height: 16px; }
+.card:focus-within .tile-play,
+.card.selected .tile-play,
+.card[aria-selected="true"] .tile-play,
+.board-node:focus-within .board-play { opacity: 1; }
+@media (hover: hover) {
+  .card:hover .card-surface:not(.video-tile) .tile-play { opacity: 1; }
+  .card .video-tile .tile-play { opacity: 0; pointer-events: none; }
+  .card .video-tile .tile-play:focus-visible { opacity: 1; pointer-events: auto; }
+}
+@media (hover: none) {
+  .tile-play, .card .favorite-toggle, .board-play, .vs-grid article .vs-actions { opacity: 1; }
+}
+@media (hover: hover) {
+  .card:hover .favorite-toggle, .board-node:hover .board-play { opacity: 1; }
+}
+
+.card-surface:has(> .compact-player:not([inert])) .tile-play { opacity: 0; pointer-events: none; }
+.health-issue-detail { grid-column: 1 / -1; min-width: 0; }
+.health-issue-detail p { overflow-wrap: anywhere; }

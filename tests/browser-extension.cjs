@@ -99,6 +99,25 @@ async function client(url){const socket=new WebSocket(url);await new Promise((re
   await poll(()=>batch.evaluate("document.documentElement.hasAttribute('data-scroll-managed')&&!!document.querySelector('.overlay-scrollbar.vertical')"));
   assert.equal(await batch.evaluate("document.documentElement.clientWidth===innerWidth"),true,'Overlay scrollbar consumed collector width');
  }
+ const activeKey='activeCollection:'+tab.windowId;
+ await c.evaluate(`chrome.storage.session.set({
+  ['${activeKey}']:'switch-test',
+  'collection:switch-test':{tabId:${tab.id},mode:'images',base:{pageTitle:'New page',pageUrl:'https://example.com'},items:[]}
+ })`);
+ await poll(()=>batch.evaluate("document.querySelector('#source').textContent.startsWith('New page')"));
+ assert.equal(await batch.evaluate("document.querySelector('#count').textContent"),'0 selected');
+ assert.equal(await batch.evaluate("document.querySelector('#save').disabled"),true);
+ await c.evaluate(`chrome.storage.session.set({
+  lastCapture:{id:'late',collectionId:'limit-test',state:'complete',total:1,imported:1,items:[{title:'Previous page',state:'saved'}]},
+  ['media-watch:'+${tab.id}]:{expires:Date.now()+60000,items:[{kind:'image',title:'New page image',mediaUrl:'${base}/image.png'}]}
+ })`);
+ await poll(()=>batch.evaluate("document.querySelector('#images span')?.textContent==='New page image'"));
+ assert.equal(await batch.evaluate("document.querySelector('#download-files').childElementCount"),0);
+ assert.equal(await batch.evaluate("document.querySelector('#status').textContent"),'');
+ await batch.evaluate("document.querySelector('#all').click();document.querySelector('#save').click()");
+ await poll(()=>batch.evaluate("document.querySelector('#download-files').textContent.includes('Already saved')"));
+ assert.equal(await c.evaluate("chrome.storage.session.get('lastCapture').then(r=>r.lastCapture.collectionId)"),'switch-test');
+ console.log('EXTENSION_COLLECTION_SWITCH_OK');
  await batch.call('Page.close');
  console.log('EXTENSION_BATCH_LIMIT_OK');
  const popupTarget=await c.call('Target.createTarget',{url:'chrome-extension://'+id+'/popup.html'});const popup=await poll(async()=>{return(await targets()).find(t=>t.id===popupTarget.targetId);});const p=await client(popup.webSocketDebuggerUrl);await poll(()=>p.evaluate("document.querySelector('#connection')?.textContent==='Connected'"));await p.call('Emulation.setDeviceMetricsOverride',{width:362,height:610,deviceScaleFactor:1,mobile:false});const tabsBefore=await c.evaluate('chrome.tabs.query({}).then(t=>t.length)');await c.evaluate(`runAction('collect',${tab.id})`);assert.equal(await c.evaluate('chrome.tabs.query({}).then(t=>t.length)'),tabsBefore);console.log('COLLECTION_NO_NEW_TAB_OK');const panelOptions=await p.evaluate('chrome.sidePanel.getOptions({})');assert.equal(panelOptions.path,'collector.html');const openPanel=await p.call('Runtime.evaluate',{expression:`chrome.sidePanel.open({tabId:${tab.id}}).then(()=>true).catch(e=>e.message)`,awaitPromise:true,returnByValue:true,userGesture:true});assert.equal(openPanel.result.value,true);console.log('NATIVE_SIDE_PANEL_OPEN_OK');const panelTarget=await c.call('Target.createTarget',{url:'chrome-extension://'+id+'/collector.html'});const target=await poll(async()=>(await targets()).find(t=>t.id===panelTarget.targetId));const panel=await client(target.webSocketDebuggerUrl);await poll(()=>panel.evaluate("document.querySelectorAll('.image-choice').length>0"));await c.evaluate("chrome.storage.session.set({lastCapture:{id:'panel-test',state:'running',total:2,done:0,currentTotal:100,currentBytes:50,items:[{title:'First file',state:'downloading'},{title:'Second file',state:'queued'}]}})");await poll(()=>panel.evaluate("document.querySelector('#download-progress').value===.5"));await c.evaluate("chrome.storage.session.set({lastCapture:{id:'panel-test',state:'complete',total:2,done:2,imported:1,duplicates:1,errors:[],items:[{title:'First file',state:'saved'},{title:'Second file',state:'duplicate'}]}})");await poll(()=>panel.evaluate("document.querySelector('#download-files').textContent.includes('Already saved')"));assert.equal(await panel.evaluate("document.querySelector('#download-progress').value"),2);console.log('SIDE_PANEL_PROGRESS_AND_SAVED_FILES_OK');await c.evaluate(`chrome.tabs.remove(${panelTarget.targetId})`).catch(()=>{});const screenshotPopup=await p.call('Page.captureScreenshot');fs.writeFileSync('/private/tmp/canvas-pro-extension-popup.png',Buffer.from(screenshotPopup.data,'base64'));

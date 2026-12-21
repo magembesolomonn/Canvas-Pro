@@ -252,5 +252,32 @@ const AppSelect=(()=>{
 
  function anyOpen(){return [...live].some(api=>api.isOpen()&&api.root.isConnected);}
 
- return {create,attach,instances,anyOpen};
+ function wireChoiceKeys(group){
+  const tabs=group.getAttribute('role')==='tablist';
+  const items=[...group.querySelectorAll(tabs?'[role=tab]':'[role=radio]')];
+  group.addEventListener('keydown',event=>{
+   const index=items.indexOf(document.activeElement);
+   if(index<0)return;
+   let next;
+   switch(event.key){
+    case 'Home':next=0;break;
+    case 'End':next=items.length-1;break;
+    case 'ArrowUp':
+    case 'ArrowDown':
+     if(tabs)return;
+     next=index+(event.key==='ArrowDown'?1:-1);
+     break;
+    case 'ArrowLeft':next=index-1;break;
+    case 'ArrowRight':next=index+1;break;
+    default:return;
+   }
+   event.preventDefault();
+   event.stopPropagation();
+   const item=items[(next+items.length)%items.length];
+   item.focus();
+   item.click();
+  });
+ }
+
+ return {create,attach,instances,anyOpen,wireChoiceKeys};
 })();

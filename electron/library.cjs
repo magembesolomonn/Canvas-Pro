@@ -284,30 +284,67 @@ class Library {
     if (unique.length > this.db.prepare('SELECT COUNT(*) AS count FROM assets').get().count) throw new Error('Invalid selection.');
     return unique.map(id => this.asset(id));
   }
-  updateMany(ids,operation){
+  updateMany(ids, operation) {
     const records = this.selectedAssets(ids);
-    if(!operation||!['tags','removeTags','collection','removeCollection','rating','favorite','trash','rename'].includes(operation.type))throw new Error('Invalid bulk action');
-    this.db.exec('BEGIN');try{let position=0;for(const asset of records){const id=asset.id;let changes;position++;
-      if(operation.type==='tags'){if(!Array.isArray(operation.tags)||operation.tags.some(t=>typeof t!=='string'))throw new Error('Invalid tags');changes={tags:[...JSON.parse(asset.tags),...operation.tags]};}
-      if(operation.type==='removeTags'){if(!Array.isArray(operation.tags)||operation.tags.some(t=>typeof t!=='string'))throw new Error('Invalid tags');const remove=new Set(operation.tags.map(tag=>tag.trim()).filter(Boolean));changes={tags:JSON.parse(asset.tags).filter(tag=>!remove.has(tag))};}
-      if(operation.type==='rename'){
-        if(typeof operation.pattern!=='string'||!operation.pattern.trim())throw new Error('Enter a name pattern.');
-        const pattern=operation.pattern.trim();
-        const dot=asset.name.lastIndexOf('.');
-        const base=dot>0?asset.name.slice(0,dot):asset.name;
-        const extension=dot>0?asset.name.slice(dot):'';
-        let next=pattern.replaceAll('{name}',base).replaceAll('{n}',String(position));
-        if(!next.includes('.')&&extension)next+=extension;
-        next=next.slice(0,255);
-        changes={name:next||asset.name};
+    const {type, tags, folder, pattern} = operation || {};
+    let changes;
+    switch (type) {
+      case 'tags':
+      case 'removeTags': {
+        if (!Array.isArray(tags) || tags.some(tag => typeof tag !== 'string')) throw new Error('Invalid tags');
+        if (type === 'tags') {
+          changes = asset => ({tags: [...JSON.parse(asset.tags), ...tags]});
+        } else {
+          const remove = new Set(tags.map(tag => tag.trim()));
+          changes = asset => ({tags: JSON.parse(asset.tags).filter(tag => !remove.has(tag))});
+        }
+        break;
       }
-      if(operation.type==='collection'){if(typeof operation.folder!=='string'||!this.db.prepare('SELECT name FROM folders WHERE name=?').get(operation.folder))throw new Error('Choose an existing collection.');changes={folders:[...JSON.parse(asset.folders),operation.folder]};}
-      if(operation.type==='removeCollection'){if(typeof operation.folder!=='string')throw new Error('Invalid collection');changes={folders:JSON.parse(asset.folders).filter(name=>name!==operation.folder)};}
-      if(operation.type==='favorite')changes={favorite:!!operation.favorite};
-      if(operation.type==='rating')changes={rating:operation.rating};
-      if(operation.type==='trash')changes={trash:!!operation.trash};
-      this.update(id,changes);
-    }this.db.exec('COMMIT');}catch(e){this.db.exec('ROLLBACK');if(operation.type==='trash'&&!operation.trash&&/original file is missing/i.test(String(e.message||'')))throw new Error('Nothing was restored: one of these files has no original in the library. Return the file to its original location, then restore it on its own.');throw e;}
+      case 'rename': {
+        if (typeof pattern !== 'string' || !pattern.trim()) throw new Error('Enter a name pattern.');
+        const template = pattern.trim();
+        changes = ({name}, index) => {
+          const dot = name.lastIndexOf('.');
+          const base = dot > 0 ? name.slice(0, dot) : name;
+          let next = template.replace(/\{name\}|\{n\}/g, token => token === '{name}' ? base : String(index + 1));
+          if (dot > 0 && !next.includes('.')) next += name.slice(dot);
+          return {name: next.slice(0, 255)};
+        };
+        break;
+      }
+      case 'collection':
+        if (typeof folder !== 'string' || !this.db.prepare('SELECT 1 FROM folders WHERE name=?').get(folder)) {
+          throw new Error('Choose an existing collection.');
+        }
+        changes = asset => ({folders: [...JSON.parse(asset.folders), folder]});
+        break;
+      case 'removeCollection':
+        if (typeof folder !== 'string') throw new Error('Invalid collection');
+        changes = asset => ({folders: JSON.parse(asset.folders).filter(name => name !== folder)});
+        break;
+      case 'favorite':
+        changes = () => ({favorite: operation.favorite});
+        break;
+      case 'rating':
+        changes = () => ({rating: operation.rating});
+        break;
+      case 'trash':
+        if (!operation.trash && records.some(asset => asset.missing)) {
+          throw new Error('Nothing was restored: one of these files has no original in the library. Return the file to its original location, then restore it on its own.');
+        }
+        changes = () => ({trash: operation.trash});
+        break;
+      default:
+        throw new Error('Invalid bulk action');
+    }
+    this.db.exec('BEGIN');
+    try {
+      records.forEach((asset, index) => this.update(asset.id, changes(asset, index)));
+      this.db.exec('COMMIT');
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
   }
   renameTag(oldName,newName=''){
     oldName=String(oldName||'').trim();newName=String(newName||'').trim();

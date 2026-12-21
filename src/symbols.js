@@ -23,6 +23,7 @@ const SYMBOLS = {
   tag: 'tag',
   trash: 'trash',
   link: 'link',
+  globe: 'globe',
   play: 'play.fill',
   pause: 'pause.fill',
   volume: 'speaker.wave.2',
@@ -80,10 +81,10 @@ function glyph(name, options = {}) {
   const scale = Math.max(1, Math.min(3, Math.round(window.devicePixelRatio || 2)));
   const span = document.createElement('span');
   span.className = 'sf-symbol';
-  span.style.setProperty(
-    '--symbol',
-    `url("symbol://render?key=${encodeURIComponent(key)}&name=${encodeURIComponent(symbol)}&size=${size}&weight=${weight}&scale=${scale}")`
-  );
+  const source = options.bundled
+    ? `assets/symbols/${encodeURIComponent(key)}.png`
+    : `symbol://render?key=${encodeURIComponent(key)}&name=${encodeURIComponent(symbol)}&size=${size}&weight=${weight}&scale=${scale}`;
+  span.style.setProperty('--symbol', `url("${source}")`);
   span.setAttribute('aria-hidden', 'true');
   return span;
 }

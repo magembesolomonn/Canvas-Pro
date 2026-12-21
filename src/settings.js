@@ -31,6 +31,7 @@
   ];
 
   const LICENSES = [
+    ['Inter', 'Interface typeface · SIL Open Font License 1.1'],
     ['Mozilla Readability', 'Article extraction'],
     ['linkedom', 'HTML parsing'],
     ['Three.js', '3D and design previews'],
@@ -47,6 +48,8 @@
     navItems: [],
     titles: new Map(),
     currentPane: 'library',
+    history: ['library'],
+    historyIndex: 0,
 
     init() {
       const dialog = $('#settings-dialog');
@@ -57,7 +60,7 @@
         const hint=$('#settings-infinite small');
         hint.textContent=shortcutLabel(hint.textContent);
         for(const key of document.querySelectorAll('kbd'))key.textContent=shortcutLabel(key.textContent);
-        for(const control of document.querySelectorAll('[title*="⌘"]'))control.title=shortcutLabel(control.title);
+        for(const control of document.querySelectorAll('[title*="⌘"],[data-hover-label*="⌘"]'))control.title=shortcutLabel(control.title||control.dataset.hoverLabel);
       }
       for (const pane of dialog.querySelectorAll('.settings-pane')) {
         const name = pane.dataset.settingsPane;
@@ -65,19 +68,39 @@
         this.panes.set(name, pane);
       }
       for (const chevron of dialog.querySelectorAll('.settings-chevron')) {
-        if (!chevron.firstChild) chevron.append(glyph('chevronRight', { size: 14 }));
+        if (!chevron.firstChild) chevron.append(glyph('chevronRight', { bundled: true }));
       }
       for (const item of dialog.querySelectorAll('.settings-nav-item')) {
         const icon = item.querySelector('.settings-nav-icon');
-        if (icon) icon.append(glyph(icon.dataset.settingsIcon, { size: 16 }));
+        if (icon) icon.append(glyph(icon.dataset.settingsIcon, { bundled: true }));
         item.setAttribute('aria-controls', this.pane(item.dataset.settingsPane).id);
         this.navItems.push(item);
         this.titles.set(item.dataset.settingsPane, item.querySelector('.settings-nav-label').textContent);
         item.addEventListener('click', () => this.show(item.dataset.settingsPane));
       }
+      const descriptions = {
+        library: 'Manage your library, backups and duplicate files.',
+        appearance: 'Set the theme, interface size and motion preferences.',
+        shortcuts: 'Navigate Canvas Pro using your keyboard.',
+        galleries: 'Choose how files are arranged and displayed.',
+        extensions: 'Connect Chrome or Helium to your library.',
+        about: 'Version, updates and open-source notices.',
+        'search-models': 'Manage local models and intelligent search.'
+      };
+      for (const item of this.navItems) {
+        const name = item.dataset.settingsPane;
+        const intro = el('header', 'settings-intro');
+        intro.append(el('h3', '', this.titles.get(name)), el('p', '', descriptions[name]));
+        this.pane(name).prepend(intro);
+      }
+      $('#settings-back').append(glyph('chevronLeft', { bundled: true }));
+      $('#settings-forward').append(glyph('chevronRight', { bundled: true }));
+      $('#settings-back').onclick = () => this.navigate(-1);
+      $('#settings-forward').onclick = () => this.navigate(1);
+      this.syncHistory();
       const search = $('#settings-search');
       search.closest('.settings-search').querySelector('.settings-search-icon')
-        .replaceChildren(glyph('search'));
+        .replaceChildren(glyph('search', { bundled: true }));
       search.addEventListener('input', () => this.filter(search.value));
       search.addEventListener('keydown', event => {
         if (event.key !== 'Enter') return;
@@ -105,14 +128,14 @@
       this.buildShortcuts();
       this.buildLicenses();
       this.wireAppearance();
-      this.wireRadioKeys('#settings-theme', '[data-theme]');
+      AppSelect.wireChoiceKeys($('#settings-theme'));
       this.wireAccessibility();
       api.onAppearance(state => {
         const pane = this.pane('appearance');
         if (pane && !pane.hidden) this.syncAppearance(state);
       });
       this.wireLayouts();
-      this.wireRadioKeys('#settings-layouts', '[data-layout]');
+      AppSelect.wireChoiceKeys($('#settings-layouts'));
       this.wireExperimental();
 
       $('#settings-infinite').onclick = () => {
@@ -148,31 +171,6 @@
       return this.panes.get(name) || null;
     },
 
-    wireRadioKeys(selector, itemSelector) {
-      const group = $(selector);
-      if (!group) return;
-      const items = () => [...group.querySelectorAll(itemSelector)];
-      const sync = () => {
-        const list = items();
-        const checked = list.find(item => item.getAttribute('aria-checked') === 'true') || list[0];
-        for (const item of list) item.tabIndex = item === checked ? 0 : -1;
-      };
-      sync();
-      group.addEventListener('keydown', event => {
-        if (!['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
-        const list = items();
-        const index = list.indexOf(document.activeElement);
-        if (index < 0) return;
-        event.preventDefault();
-        const next = event.key === 'Home' ? 0 : event.key === 'End' ? list.length - 1
-          : (index + (event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : -1) + list.length) % list.length;
-        list[next].focus();
-        list[next].click();
-        sync();
-      });
-      group.addEventListener('click', () => queueMicrotask(sync));
-    },
-
     open(name) {
       const dialog = $('#settings-dialog');
       this.show(name || this.currentPane);
@@ -186,8 +184,28 @@
       }
     },
 
-    show(name) {
+    syncHistory() {
+      $('#settings-back').disabled = this.historyIndex === 0;
+      $('#settings-forward').disabled = this.historyIndex >= this.history.length - 1;
+    },
+
+    navigate(direction) {
+      const next = this.historyIndex + direction;
+      if (next < 0 || next >= this.history.length) return;
+      this.historyIndex = next;
+      $('#settings-search').value = '';
+      this.filter('');
+      this.show(this.history[next], { record: false });
+      $('#settings-title').focus({ preventScroll: true });
+    },
+
+    show(name, { record = true } = {}) {
       if (!this.panes.has(name)) name = 'library';
+      if (record && this.history[this.historyIndex] !== name) {
+        this.history.splice(this.historyIndex + 1, this.history.length, name);
+        this.historyIndex = this.history.length - 1;
+      }
+      this.syncHistory();
       this.currentPane = name;
       for (const [key, pane] of this.panes) pane.hidden = key !== name;
       for (const item of this.navItems) {
@@ -222,7 +240,7 @@
         $('#settings-title').textContent = 'Search results';
       } else {
         const next = needle ? first.dataset.settingsPane : this.currentPane;
-        if (next !== this.currentPane || current.hidden) this.show(next);
+        if (next !== this.currentPane || current.hidden) this.show(next, { record: false });
       }
       let empty = $('#settings-no-results');
       if (!empty && needle && !first) {
@@ -310,8 +328,11 @@
 
     async syncAppearance(state) {
       const current = state || await api.appearanceState();
-      for (const button of document.querySelectorAll('#settings-theme [data-theme]'))
-        button.setAttribute('aria-checked', String(button.dataset.theme === (current.theme || 'system')));
+      for (const button of document.querySelectorAll('#settings-theme [data-theme]')) {
+        const active = button.dataset.theme === (current.theme || 'system');
+        button.setAttribute('aria-checked', String(active));
+        button.tabIndex = active ? 0 : -1;
+      }
     },
 
     wireLayouts() {
@@ -360,7 +381,7 @@
       visual.disabled = ready;
       $('#settings-visual-row').classList.toggle('is-muted', false);
       $('#settings-visual-note').textContent = ready
-        ? 'The visual model is installed on this Mac.'
+        ? 'The visual model is installed locally.'
         : 'Download the visual model (156 MB) for image similarity and tag suggestions.';
     },
 
@@ -410,7 +431,7 @@
         notice.title = 'Canvas Pro ' + update.version + ' is available';
         notice.setAttribute('aria-label', 'Update available. Canvas Pro ' + update.version);
       } else {
-        notice.removeAttribute('title');
+        notice.removeAttribute('title');notice.removeAttribute('data-hover-label');
         notice.removeAttribute('aria-label');
       }
       button.textContent = update.installable ? 'Update to ' + update.version : 'Check for Updates';

@@ -282,7 +282,7 @@ if (globalThis.chrome?.storage?.onChanged) {
     await chrome.storage.local.set({ folder: $('#folder').value });
   } catch (error) {
     setConnection('offline', 'Not connected');
-    hint('Open Canvas Pro on your Mac to connect.', true);
+    hint('Open Canvas Pro on this computer to connect.', true);
     toast(error.message, { type: 'error', title: 'Not connected' });
   }
 

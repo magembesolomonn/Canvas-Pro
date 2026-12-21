@@ -1,19 +1,19 @@
 # Canvas Pro Capture
 
-A Manifest V3 Chrome extension for the Canvas Pro Mac app. It also passed an isolated Chromium-based Helium test on this Mac.
+A Manifest V3 extension for Canvas Pro on macOS and Windows.
 
 ## Install
 
-Install **Canvas Pro** in Applications and open it once to register the browser connection and install the app-managed extension copy.
+On macOS, move **Canvas Pro** to Applications. On Windows, run the installer. Open the app once to register the browser connection.
 
-1. Open `chrome://extensions` in Chrome or Helium.
-2. Enable **Developer mode**.
-3. Click **Load unpacked** and select `~/Library/Application Support/Canvas Pro/Browser Extension`.
+1. In Canvas Pro, open **Settings → Extensions → Browser capture extension** to locate the bundled folder.
+2. Open `chrome://extensions` in Chrome or Helium and enable **Developer mode**.
+3. Click **Load unpacked** and select the folder from step 1 or the extracted Capture ZIP folder containing `manifest.json`.
 4. Pin **Canvas Pro Capture**, click its toolbar icon and look for **Connected**.
 
 For a development checkout, load the `chrome-extension` folder containing `manifest.json`. The extension ID remains stable because the manifest contains its public key.
 
-If the browser connection needs reinstalling, run `npm run install:extension` from the project root after installing Canvas Pro in Applications. This registers `com.canvaspro.capture` for Chrome and Helium. It does not change browser preferences or automatically enable an extension.
+To repair the browser connection on Windows, run the installer again. On macOS, developers can run `npm run install:extension` from the project root after installing Canvas Pro in Applications. This registers `com.canvaspro.capture` for Chrome and Helium. It does not change browser preferences or automatically enable an extension.
 
 ## Capture
 
@@ -43,7 +43,7 @@ Direct HTTP/HTTPS image, audio, PDF and video files are supported. The picker ca
 
 ## Privacy and connection
 
-No account, analytics, cloud service or paid API. A small content script is present on ordinary web pages so that Alt+Right-click and drag-and-drop can save a picture without asking for permission first; it listens for those two gestures, draws the capture card, and sends the chosen address to Canvas Pro. It reads nothing else from the page. Page inspection for the other capture actions uses `activeTab`. Small content scripts on X/Twitter, Instagram, Reddit and Pinterest add the post-save button. Deep scanning requests optional site access only when enabled; request observation is restricted in code to the selected tab. A requested capture goes over Chrome native messaging to a user-only Unix socket on the Mac. Downloads retrieve only the requested media. Imported originals are kept in the local library. The host permits only this extension ID and does not expose an HTTP server to webpages.
+No account, analytics, cloud service or paid API. A small content script is present on ordinary web pages so that Alt+Right-click and drag-and-drop can save a picture without asking for permission first; it listens for those two gestures, draws the capture card, and sends the chosen address to Canvas Pro. It reads nothing else from the page. Page inspection for the other capture actions uses `activeTab`. Small content scripts on X/Twitter, Instagram, Reddit and Pinterest add the post-save button. Deep scanning requests optional site access only when enabled; request observation is restricted in code to the selected tab. Chrome native messaging sends captures to Canvas Pro on this computer. Downloads retrieve only the requested media. Imported originals are kept in the local library. The host permits only this extension ID and does not expose an HTTP server to webpages.
 
 ## Checks
 

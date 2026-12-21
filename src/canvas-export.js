@@ -14,7 +14,7 @@ const CanvasExport=(()=>{
   }catch{return '';}
  }
  function textMarkup(text,{x,y,width,height,size,color,center=false},measure){
-  measure.font=size+'px -apple-system';
+  measure.font=size+'px -apple-system,system-ui,sans-serif';
   const lines=[];
   for(const paragraph of String(text||'').split('\n')){
    let line='';
@@ -82,10 +82,38 @@ const CanvasExport=(()=>{
    return canvas.toDataURL('image/png');
   }finally{URL.revokeObjectURL(url);}
  }
+ function attachSegments(select, label) {
+   const group = el('div', 'settings-segmented');
+   group.setAttribute('role', 'radiogroup');
+   group.setAttribute('aria-label', label);
+   const buttons = [...select.options].map(option => {
+     const button = el('button', '', option.textContent);
+     button.type = 'button';
+     button.setAttribute('role', 'radio');
+     button.onclick = () => {
+       select.value = option.value;
+       select.dispatchEvent(new Event('change', {bubbles: true}));
+     };
+     group.append(button);
+     return button;
+   });
+   const sync = () => buttons.forEach((button, index) => {
+     const active = index === select.selectedIndex;
+     button.setAttribute('aria-checked', String(active));
+     button.tabIndex = active ? 0 : -1;
+   });
+   AppSelect.wireChoiceKeys(group);
+   select.hidden = true;
+   select.addEventListener('change', sync);
+   select.after(group);
+   sync();
+ }
  function choose(saveToFiles=false){
   $('#canvas-output-menu').hidePopover();
   if(!CanvasWorkspace.doc)return;
-  const dialog=el('dialog','workbench-dialog canvas-export-dialog'),title=el('h2','',saveToFiles?'Save snapshot to library':'Export canvas');
+  const dialog=el('dialog','workbench-dialog canvas-export-dialog prompt-dialog'),title=el('h2','',saveToFiles?'Save snapshot to library':'Export canvas');
+  title.id='canvas-export-title';dialog.setAttribute('aria-labelledby',title.id);
+  const icon=el('img','dialog-app-icon');icon.src='assets/app-icon.png';icon.alt='';icon.width=68;icon.height=68;
   const name=el('input');
   name.value=CanvasWorkspace.doc.board.name;name.maxLength=120;name.required=true;
   const options=el('div','canvas-export-options'),format=el('select'),scale=el('select');
@@ -95,13 +123,16 @@ const CanvasExport=(()=>{
   for(const value of [1,2]){
    const option=el('option','',value+'×');option.value=value;scale.append(option);
   }
-  function field(text,input){const label=el('label','canvas-export-field',text);label.append(input);return label;}
-  const resolution=field('Resolution',AppSelect.attach(scale,{placeholder:'Resolution'}).root);
+  function field(text,input){const label=el(input.tagName==='SELECT'?'div':'label','canvas-export-field',text);label.append(input);return label;}
+  const resolution=field('Resolution',scale);
+  attachSegments(scale,'Resolution');
   format.onchange=()=>resolution.hidden=format.value==='pdf';
-  if(!saveToFiles)options.append(field('Format',AppSelect.attach(format,{placeholder:'Format'}).root));
+  if(!saveToFiles){options.append(field('Format',format));attachSegments(format,'Format');}
   options.append(resolution);
   const selected=el('input');selected.type='checkbox';selected.disabled=!CanvasWorkspace.doc.selection.size;
   const scope=el('label','canvas-export-scope');scope.append(selected,el('span','','Selected items only'));
+  const scopeHelp=el('p','hint','Select items on the canvas to export only those items.');
+  scopeHelp.id='canvas-export-scope-help';scopeHelp.hidden=!selected.disabled;selected.setAttribute('aria-describedby',scopeHelp.id);
   const footer=el('div','canvas-export-actions'),cancel=action('Cancel',()=>dialog.close()),status=el('p','hint');
   status.hidden=true;status.setAttribute('role','status');
   const submit=action(saveToFiles?'Save snapshot':'Export…',async()=>{
@@ -126,7 +157,7 @@ const CanvasExport=(()=>{
    }finally{submit.disabled=cancel.disabled=false;}
   },'primary');
   footer.append(cancel,submit);
-  dialog.append(title,field('Name',name),options,scope,el('p','hint',saveToFiles?'Saves a PNG snapshot in your library. You can keep editing the original canvas.':'Images and videos use their cached previews. Text and shapes stay sharp in PDF.'),status,footer);
+  dialog.append(icon,title,field('Name',name),options,scope,scopeHelp,el('p','hint',saveToFiles?'Saves a PNG snapshot in your library. You can keep editing the original canvas.':'Images and videos use their cached previews. Text and shapes stay sharp in PDF.'),status,footer);
   dialog.addEventListener('cancel',event=>{if(submit.disabled)event.preventDefault();});
   dialog.addEventListener('close',()=>dialog.remove(),{once:true});
   document.body.append(dialog);dialog.showModal();

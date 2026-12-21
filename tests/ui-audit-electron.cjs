@@ -35,7 +35,7 @@ require('../electron/main.cjs');
  await run('refresh()');
  await run(`handleContextAction({action:'visual-search',ids:${JSON.stringify(Object.values(ids))}})`);
  assert.equal(await run("document.querySelectorAll('.vs-rail button').length"),3);
- assert.equal(await run("document.querySelector('.vs-rail [aria-current=true]').title"),'Landscape.png');
+ assert.equal(await run("document.querySelector('.vs-rail [aria-current=true]').dataset.hoverLabel"),'Landscape.png');
  await run("document.querySelector('.visual-search').close()");
 
 
@@ -163,16 +163,58 @@ require('../electron/main.cjs');
     const fills=[input,$('.inspector-name-input'),$('.inspector-notes'),$('.find-similar')].map(node=>getComputedStyle(node).backgroundColor).concat(restingFill);
     editor.querySelector('.inspector-create').click();
     const style=getComputedStyle(input);
-    const borderless=style.borderColor==='rgba(0, 0, 0, 0)'&&style.outlineStyle==='none'&&
+    const focusedField=style.borderColor==='rgb(104, 104, 104)'&&style.outlineStyle==='none'&&
      style.boxShadow==='none'&&getComputedStyle(editor).borderWidth==='0px';
     input.value='cancelled';
     input.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
-    return {hidden,opened,fills,hasCreate,borderless,closed:!editor.matches(':popover-open')&&!input.value};
+    return {hidden,opened,fills,hasCreate,focusedField,closed:!editor.matches(':popover-open')&&!input.value};
    });
   }finally{document.body.classList.toggle('light-mode',previous);}
  })()`);
  assert.equal(editors.length,2);
- for(const editor of editors)assert.deepEqual(editor,{hidden:true,opened:true,hasCreate:true,borderless:true,fills:Array(5).fill('rgb(227, 227, 229)'),closed:true});
+ for(const editor of editors)assert.deepEqual(editor,{hidden:true,opened:true,hasCreate:true,focusedField:true,fills:['rgb(242, 242, 242)',...Array(4).fill('rgb(255, 255, 255)')],closed:true});
+ const lightControls=await run(`(()=>{
+  const previous=document.body.classList.contains('light-mode');
+  document.body.classList.add('light-mode');
+  try{
+   const read=(selector,property)=>getComputedStyle($(selector))[property];
+   const properties=read('#inspector .properties','backgroundColor');
+   const field=read('.inspector-name-input','borderColor');
+   const search=read('.library-header .search','borderColor');
+   CommandPalette.open();
+   const command=read('.command-palette','backgroundColor');
+   const selection=getComputedStyle($('.command-palette')).getPropertyValue('--command-selection').trim();
+   CommandPalette.close();
+   openPreview();
+   const nav=!$('.preview-bottom button')&&$('#preview-index').classList.contains('sr-only');
+   closePreview();
+   return {properties,field,search,command,selection,nav};
+  }finally{document.body.classList.toggle('light-mode',previous);}
+ })()`);
+ assert.deepEqual(lightControls,{properties:'rgba(0, 0, 0, 0)',field:'rgba(0, 0, 0, 0)',search:'rgba(0, 0, 0, 0)',command:'rgb(255, 255, 255)',selection:'#e5e5e5',nav:true});
+ const prompts=await run(`(async()=>{
+  const previous=document.body.classList.contains('light-mode'),results=[];
+  try{
+   for(const light of [false,true]){
+    document.body.classList.toggle('light-mode',light);
+    showActionDialog('rename',['${ids['Landscape.png']}']);
+    const dialog=$('#action-dialog'),icon=dialog.querySelector('.dialog-app-icon'),title=$('#action-title'),input=$('#action-value'),buttons=[...dialog.querySelectorAll('.dialog-actions button')];
+    await icon.decode();
+    const box=node=>node.getBoundingClientRect();
+    const style=getComputedStyle(input);
+    results.push({icon:icon.naturalWidth>0&&box(icon).bottom<=box(title).top+1,heading:title.textContent==='Rename file',field:box(input).top>=box(title).bottom,buttons:buttons.length===2&&Math.abs(box(buttons[0]).width-box(buttons[1]).width)<1&&box(buttons[0]).top>box(input).bottom,focused:document.activeElement===input,border:style.borderColor,outline:style.outlineColor});
+    dialog.close();
+   }
+   return results;
+  }finally{document.body.classList.toggle('light-mode',previous);}
+ })()`);
+ assert.deepEqual(prompts,[{icon:true,heading:true,field:true,buttons:true,focused:true,border:'rgba(0, 0, 0, 0)',outline:'rgb(169, 169, 173)'},{icon:true,heading:true,field:true,buttons:true,focused:true,border:'rgba(0, 0, 0, 0)',outline:'rgb(104, 104, 104)'}]);
+ const fontFaces=await run(`(async()=>{
+  const faces=await Promise.all(['400 13px Inter','500 13px Inter','600 16px Inter','italic 400 13px Inter'].map(font=>document.fonts.load(font)));
+  await document.fonts.ready;
+  return faces.map(group=>group.some(face=>face.family==='Inter'&&face.status==='loaded'));
+ })()`);
+ assert.deepEqual(fontFaces,[true,true,true,true],'Bundled Inter faces must load locally for each interface weight and italic style');
  const typeStyles=await run(`(()=>{
   const previous=document.body.classList.contains('light-mode');
   try{
@@ -185,7 +227,7 @@ require('../electron/main.cjs');
      document.body.append(probe);
      const expected=getComputedStyle(probe).color;
      probe.remove();
-     return style.fontFamily.startsWith('system-ui')&&style.fontSize===size+'px'&&style.fontWeight===String(weight)
+     return style.fontFamily.startsWith('Inter')&&style.fontSize===size+'px'&&style.fontWeight===String(weight)
        &&style.color===expected;
     };
     return [
@@ -246,7 +288,7 @@ require('../electron/main.cjs');
  win.webContents.sendInputEvent({type:'mouseDown',button:'left',clickCount:1,...titleBar});
  win.webContents.sendInputEvent({type:'mouseUp',button:'left',clickCount:1,...titleBar});
  await until(()=>run("!$('#view-menu').matches(':popover-open')"),'View closes from the title bar');
- assert.equal(await run("$('#toggle-inspector').title"),'File details');
+ assert.equal(await run("$('#toggle-inspector').dataset.hoverLabel"),'File details');
  assert.match(await run("$('#toggle-inspector .sf-symbol').style.getPropertyValue('--symbol')"),/info.circle/);
 
 
@@ -285,16 +327,17 @@ require('../electron/main.cjs');
  await run(`select(visible[0].id);openPreview();$('#preview-content').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))`);
  await until(()=>global.canvasFileMenu!==display,'file preview opens its display menu');
  assert.deepEqual(global.canvasFileMenu.items.map(item=>item.label),['Show file names','Show dimensions']);
- const arrowBackgrounds=await run(`(()=>{
-  const dark=!document.body.classList.contains('light-mode'),backgrounds=[];
-  for(const theme of [false,true]){
+ const blankFooter=await run(`(()=>{
+  const dark=!document.body.classList.contains('light-mode');
+  const results=[false,true].map(theme=>{
    applyAppearance({dark:theme});
-   for(const button of [$('#previous'),$('#next')])backgrounds.push(getComputedStyle(button).backgroundColor);
-  }
+   const footer=$('.preview-bottom'),counter=$('#preview-index');
+   return !footer.querySelector('button')&&counter.classList.contains('sr-only')&&counter.getBoundingClientRect().width<=1&&counter.getAttribute('role')==='status';
+  });
   applyAppearance({dark});
-  return backgrounds;
+  return results;
  })()`);
- assert.deepEqual(arrowBackgrounds,Array(4).fill('rgba(0, 0, 0, 0)'),'Preview arrows should have no box in either theme');
+ assert.deepEqual(blankFooter,[true,true],'The preview footer stays visually blank in both themes, with an accessible count');
  await run('closePreview()');
  await run("setShowDimensions(false);setShowFileNames("+namesWereVisible+")");
 

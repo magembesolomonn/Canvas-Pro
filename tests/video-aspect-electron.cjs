@@ -101,9 +101,9 @@ async function verifyFullscreenControls(win, run) {
  }
 }
 
-(async()=>{await app.whenReady();const win=global.assetTestWindow;if(win.webContents.isLoading())await new Promise(r=>win.webContents.once('did-finish-load',r));win.webContents.setBackgroundThrottling(false);const run=s=>win.webContents.executeJavaScript(s);win.setSize(960,640);
+(async()=>{await app.whenReady();const win=global.assetTestWindow;if(win.webContents.isLoading())await new Promise(r=>win.webContents.once('did-finish-load',r));win.webContents.setBackgroundThrottling(false);const run=async s=>{try{return await win.webContents.executeJavaScript(s);}catch(error){console.error('Renderer operation failed:',s);throw error;}};win.setSize(960,640);
 await run("$('#toast').style.display='none'");
-for(const [width,height]of [[320,180],[640,160],[180,320],[240,240],[100,480]]){const bytes=await run(`(async()=>{const c=document.createElement('canvas');c.width=${width};c.height=${height};const stream=c.captureStream(10),rec=new MediaRecorder(stream,{mimeType:'video/webm;codecs=vp8'}),chunks=[];rec.ondataavailable=e=>chunks.push(e.data);const done=new Promise(r=>rec.onstop=r);rec.start();const ctx=c.getContext('2d');for(let i=0;i<5;i++){ctx.fillStyle=${width===320||width===640||width===100}? '#fff' : ${width===180}? '#232323' : i%2?'#d85':'#58d';ctx.fillRect(0,0,c.width,c.height);if(c.width===240){ctx.fillStyle="#000";ctx.fillRect(0,0,120,c.height);ctx.fillStyle="#fff";ctx.fillRect(120,0,120,c.height);}await new Promise(r=>setTimeout(r,110));}rec.stop();await done;stream.getTracks().forEach(t=>t.stop());return Array.from(new Uint8Array(await new Blob(chunks).arrayBuffer()));})()`);const file=path.join(process.env.AGAGWU_DATA_DIR,`${width}-${height}.webm`);fs.writeFileSync(file,Buffer.from(bytes));const result=await run(`api.importPaths([${JSON.stringify(file)}],null)`);await run(`refresh().then(()=>{select('${result.ids[0]}');openPreview();})`);for(let i=0;i<200;i++){if(await run("document.querySelector('#preview video')?.readyState>=2"))break;await wait(30);}await wait(100);const sizes=await run(`(()=>{const v=document.querySelector('#preview video'),r=v.closest('.media-player').getBoundingClientRect(),s=v.parentElement.getBoundingClientRect();return {native:v.videoWidth/v.videoHeight,root:r.width/r.height,stage:s.width/s.height};})()`);assert.ok(Math.abs(sizes.native-width/height)<.01,JSON.stringify({width,height,...sizes}));assert.ok(width===100?sizes.root>sizes.stage:Math.abs(sizes.root-width/height)<.01,JSON.stringify(sizes));assert.ok(Math.abs(sizes.stage-width/height)<.01,JSON.stringify(sizes));const controls=await run(`(()=>{const p=document.querySelector('#preview .media-player'),c=p.querySelector('.player-controls'),a=p.getBoundingClientRect(),b=c.getBoundingClientRect(),s=getComputedStyle(c);return {delta:Math.abs(a.x+a.width/2-b.x-b.width/2),background:s.backgroundImage,blur:s.backdropFilter,radius:s.borderRadius,reduced:document.body.classList.contains('reduced-transparency'),parent:{x:a.x,w:a.width},controls:{x:b.x,w:b.width},transform:s.transform,left:s.left};})()`);assert.ok(controls.delta<1,JSON.stringify(controls));assert.equal(controls.radius,'0px');assert.equal(controls.background,'none',JSON.stringify(controls));assert.equal(controls.blur,'none',JSON.stringify(controls));const clipped=await run(`(()=>{const bar=document.querySelector('#preview .player-controls'),bounds=bar.getBoundingClientRect();return [...bar.querySelectorAll('button,input')].filter(control=>{if(!control.offsetWidth)return false;const box=control.getBoundingClientRect();return box.left<bounds.left-1||box.right>bounds.right+1;}).map(control=>control.getAttribute('aria-label'));})()`);assert.deepEqual(clipped,[]);
+for(const [width,height]of [[320,180],[640,160],[180,320],[240,240],[100,480]]){const bytes=await run(`(async()=>{const c=document.createElement('canvas');c.width=${width};c.height=${height};const stream=c.captureStream(10),rec=new MediaRecorder(stream,{mimeType:'video/webm;codecs=vp8'}),chunks=[];rec.ondataavailable=e=>chunks.push(e.data);const done=new Promise(r=>rec.onstop=r);rec.start();const ctx=c.getContext('2d');for(let i=0;i<5;i++){ctx.fillStyle=${width===320||width===640||width===100}? '#fff' : ${width===180}? '#232323' : i%2?'#d85':'#58d';ctx.fillRect(0,0,c.width,c.height);if(c.width===240){ctx.fillStyle="#000";ctx.fillRect(0,0,120,c.height);ctx.fillStyle="#fff";ctx.fillRect(120,0,120,c.height);}await new Promise(r=>setTimeout(r,110));}rec.stop();await done;stream.getTracks().forEach(t=>t.stop());return Array.from(new Uint8Array(await new Blob(chunks).arrayBuffer()));})()`);const file=path.join(process.env.AGAGWU_DATA_DIR,`${width}-${height}.webm`);fs.writeFileSync(file,Buffer.from(bytes));const result=await run(`api.importPaths([${JSON.stringify(file)}],null)`);await run(`refresh().then(()=>{select('${result.ids[0]}');openPreview();})`);for(let i=0;i<200;i++){if(await run("document.querySelector('#preview video')?.readyState>=2"))break;await wait(30);}await run("Promise.allSettled($('#preview').getAnimations({subtree:true}).filter(animation=>animation.effect.getTiming().iterations!==Infinity).map(animation=>animation.finished)).then(()=>true)");await wait(100);const sizes=await run(`(()=>{const v=document.querySelector('#preview video'),r=v.closest('.media-player').getBoundingClientRect(),s=v.parentElement.getBoundingClientRect();return {native:v.videoWidth/v.videoHeight,root:r.width/r.height,stage:s.width/s.height,rootWidth:r.width,stageWidth:s.width,parentWidth:v.closest('.media-player').parentElement.getBoundingClientRect().width};})()`);assert.ok(Math.abs(sizes.native-width/height)<.01,JSON.stringify({width,height,...sizes}));assert.ok(Math.abs(sizes.rootWidth-Math.max(sizes.stageWidth,Math.min(sizes.parentWidth,260)))<1,JSON.stringify(sizes));assert.ok(Math.abs(sizes.stage-width/height)<.01,JSON.stringify(sizes));const controls=await run(`(()=>{const p=document.querySelector('#preview .media-player'),c=p.querySelector('.player-controls'),a=p.getBoundingClientRect(),b=c.getBoundingClientRect(),s=getComputedStyle(c);return {delta:Math.abs(a.x+a.width/2-b.x-b.width/2),background:s.backgroundImage,blur:s.backdropFilter,radius:s.borderRadius,reduced:document.body.classList.contains('reduced-transparency'),parent:{x:a.x,w:a.width},controls:{x:b.x,w:b.width},transform:s.transform,left:s.left};})()`);assert.ok(controls.delta<1,JSON.stringify(controls));assert.equal(controls.radius,'0px');assert.equal(controls.background,'none',JSON.stringify(controls));assert.equal(controls.blur,'none',JSON.stringify(controls));const clipped=await run(`(()=>{const bar=document.querySelector('#preview .player-controls'),bounds=bar.getBoundingClientRect();return [...bar.querySelectorAll('button,input')].filter(control=>{if(!control.offsetWidth)return false;const box=control.getBoundingClientRect();return box.left<bounds.left-1||box.right>bounds.right+1;}).map(control=>control.getAttribute('aria-label'));})()`);assert.deepEqual(clipped,[]);
  const playerBar=await run(`(()=>{
   const bar=$('#preview .player-controls');
   return {
@@ -118,9 +118,17 @@ for(const [width,height]of [[320,180],[640,160],[180,320],[240,240],[100,480]]){
  assert.equal(playerBar.times,0);
  assert.equal(playerBar.rate,1);
  assert.equal(playerBar.muted,false);
- if(width===320||width===180)await verifyFlatControls(run,'#preview .player-controls',width===320?darkInk:videoInk);
+ if(width===320||width===180){
+  const ink=width===320?darkInk:videoInk;
+  for(let attempt=0;attempt<80;attempt++){
+   if(await run(`Array.from(document.querySelectorAll('#preview .player-controls .player-button')).every(button=>getComputedStyle(button).color===${JSON.stringify(ink)})`))break;
+   await wait(25);
+  }
+  await verifyFlatControls(run,'#preview .player-controls',ink);
+ }
  if(width===320){
   await run("previewPlayer.media.pause(); previewPlayer.media.currentTime = 0");
+  await run("Promise.allSettled($('#preview').getAnimations({subtree:true}).filter(animation=>animation.effect.getTiming().iterations!==Infinity).map(animation=>animation.finished)).then(()=>true)");
   await wait(100);
   await verifyControlsOverWhite(win,run);
   console.log('VIDEO_WHITE_FRAME_CONTROLS_OK');
@@ -180,6 +188,10 @@ for(const [width,height]of [[320,180],[640,160],[180,320],[240,240],[100,480]]){
  for(let i=0;i<150&&!global.floatingWindow;i++)await wait(20);
  const pip=global.floatingWindow.webContents;
  if(pip.isLoading())await new Promise(resolve=>pip.once('did-finish-load',resolve));
+ assert.equal(await pip.executeJavaScript(`(async()=>{
+  const faces=await document.fonts.load('400 12px Inter');
+  return getComputedStyle(document.body).fontFamily.startsWith('Inter')&&faces.some(face=>face.family==='Inter'&&face.status==='loaded');
+ })()`),true,'Floating player should use bundled Inter');
  const icons=await pip.executeJavaScript(`Promise.all([...document.querySelectorAll('button .sf-symbol')].map(async symbol=>{
   const style=getComputedStyle(symbol);
   const url=style.getPropertyValue('--symbol').match(/"([^"]+)"/)?.[1];
@@ -216,7 +228,7 @@ for(const [width,height]of [[320,180],[640,160],[180,320],[240,240],[100,480]]){
  await run("if(!$('#preview').hidden)closePreview()");
  if(width===320){
   await run(`mounted.get('${result.ids[0]}').dispatchEvent(new PointerEvent('pointerenter',{pointerType:'mouse'}))`);
-  await wait(250);
+  await wait(1050);
   await verifyFlatControls(run,'.card .compact-player.video-player .player-controls',darkInk);
   const overlays=await run(`(()=>{
    const surface=mounted.get('${result.ids[0]}').querySelector('.card-surface');
@@ -234,7 +246,9 @@ for(const light of [false,true]){
  await verifyFlatControls(run,'#preview .audio-player .player-controls',warmWhite);
 }
 await run(`closePreview(); mounted.get('${audio.ids[0]}').dispatchEvent(new PointerEvent('pointerenter',{pointerType:'mouse'}))`);
-await wait(250);
-await verifyFlatControls(run,'.card .compact-player.audio-player .player-controls',warmWhite);
+await wait(1050);
+assert.equal(await run('hoverPlayer'),null);
+await run("mounted.get('"+audio.ids[0]+"').querySelector('.tile-play').click()");
+await verifyFlatControls(run,'#preview .audio-player .player-controls',warmWhite);
 console.log('AUDIO_FLAT_CONTROLS_OK');
 app.quit();})().catch(e=>{console.error(e);app.exit(1);});

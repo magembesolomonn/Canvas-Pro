@@ -61,13 +61,17 @@ const dmg = path.join(release, 'Canvas-Pro-' + pkg.version + '-apple-silicon.dmg
 const zip = path.join(release, 'Canvas-Pro-Capture-' + manifest.version + '.zip');
 if ([dmg, zip].some(file => fs.existsSync(file))) throw new Error('Release files already exist; move them aside before rebuilding.');
 fs.mkdirSync(release, { recursive: true });
-const instructions = `CANVAS PRO ${pkg.version} — APPLE SILICON
+const instructions = `CANVAS PRO ${pkg.version} — MAC AND WINDOWS
 
 App: ${pkg.version}. Extension: ${manifest.version}.
+WINDOWS x64
+Quit Canvas Pro and run Canvas-Pro-${pkg.version}-windows-x64.exe. Open Canvas Pro from the Start menu. The installer registers the browser connection for your Windows account.
+
+MAC
 Requires an Apple Silicon Mac (M1 or newer), macOS 13 or later.
 This build is ad-hoc signed and is not notarized by Apple.
 
-INSTALL THE APP
+INSTALL ON MAC
 1. Quit any running Canvas Pro instance.
 2. Open the DMG and drag Canvas Pro.app onto Applications.
 3. Eject the disk image. Open Canvas Pro from Applications.
@@ -80,10 +84,9 @@ To select another library: File → New Library / Open Library, or Settings.
 To back up, use Settings → Library & backups → Back up now and choose a destination outside the library. After reinstalling, copy it back and choose Open existing library. Do not import the library's internal files individually. Installing/replacing the app does not replace your library.
 
 INSTALL THE EXTENSION
-1. Install and open Canvas Pro from Applications. It automatically registers the browser connection for your macOS account.
+1. Open Canvas Pro → Settings → Extensions → Browser capture extension.
 2. In Helium or Chrome, open chrome://extensions and enable Developer mode.
-3. Click Load unpacked. Select the extracted Canvas Pro Capture folder containing manifest.json. For future app updates, you can instead load the app-managed copy:
-   ~/Library/Application Support/Canvas Pro/Browser Extension
+3. Click Load unpacked. Select the folder from step 1 or the extracted Capture ZIP folder containing manifest.json.
 4. Open the extension popup and check that it says Connected.
 If you already loaded Canvas Pro Capture from the app-managed folder, click Reload on its card.
 
@@ -95,7 +98,7 @@ QUICK TEST
 - Quit/reopen, then copy the closed disposable library and open the copy; verify files, tags, collections and canvas layouts.
 
 UPDATES
-Open Settings → About → Check for Updates. Automatic installation requires a release with a signed checksum manifest and Canvas Pro installed in Applications. For a manual update, quit Canvas Pro and replace the app in Applications. Your library stays in its current location. For an extension update, reload the app-managed extension on chrome://extensions, or replace the files in the folder you loaded from the ZIP and then click Reload.
+Open Settings → About → Check for Updates. Automatic installation requires a signed checksum manifest. On Windows, you can also rerun the latest installer. On Mac, keep Canvas Pro in Applications. For a manual Mac update, quit Canvas Pro and replace the app in Applications. Your library stays in its current location. For an extension update, reload the app-managed extension on chrome://extensions, or replace the files in the folder you loaded from the ZIP and then click Reload.
 `;
 fs.writeFileSync(path.join(release, 'START HERE.txt'), instructions);
 const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'canvas-dmg-stage-'));

@@ -33,6 +33,11 @@ const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
   assert.equal(details.version, 'Version ' + require('../package.json').version);
   assert.match(details.credit, /Made by Solomon Magembe/);
   assert.ok(details.centered);
+  const interLoaded = await about.webContents.executeJavaScript(`(async()=>{
+    const faces=await document.fonts.load('600 16px Inter');
+    return getComputedStyle(document.body).fontFamily.startsWith('Inter')&&faces.some(face=>face.family==='Inter'&&face.status==='loaded');
+  })()`);
+  assert.equal(interLoaded,true,'About window should use the bundled Inter font');
   about.close();
   win.focus();
   const settings = menu.items[0].submenu.items.find(item => item.label && item.label.startsWith('Settings'));

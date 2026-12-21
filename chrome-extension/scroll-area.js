@@ -13,6 +13,7 @@
  ].join(',');
  const nativeMedia=matchMedia('(forced-colors: active), (hover: none) and (pointer: coarse)');
  const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+ const reduceMotion=()=>reduced.matches||document.body.classList.contains('reduce-motion');
  const areas=new Map(),providers=new WeakMap();
  let classic=false,frame=0,discovery=true,expiry=0,previousTime=0;
  const math={
@@ -68,7 +69,7 @@
  }
  function scrollAxis(element,horizontal,value,smooth=false){
   const rtl=horizontal&&getComputedStyle(element).direction==='rtl';
-  element.scrollTo({[horizontal?'left':'top']:rtl?-value:value,behavior:smooth&&!reduced.matches?'smooth':'instant'});
+  element.scrollTo({[horizontal?'left':'top']:rtl?-value:value,behavior:smooth&&!reduceMotion()?'smooth':'instant'});
  }
  function createBar(area,horizontal){
   const element=area.element;
@@ -217,12 +218,12 @@
   else if(element.matches('.pdf-reader-scroll'))selector='.pdfViewer > .page';
   else if(element.matches('.word-reader-scroll'))selector='h1,h2,h3,h4';
   else if(element.matches('.smart-preview'))selector='h1,h2,h3';
-  else if(isRoot(element)&&document.querySelector('#word-pages'))selector='#word-pages section.docx,#word-pages .system-word-pages > div,#word-pages h1,#word-pages h2,#word-pages h3';
+  else if(isRoot(element)&&document.querySelector('#word-pages'))selector='#word-pages [data-page-number],#word-pages h1,#word-pages h2,#word-pages h3';
   if(!selector)return [];
   const offset=rootRect(element).top;
-  return Array.from(element.querySelectorAll(selector)).filter(item=>item.checkVisibility()).map((item,index)=>{
+  return Array.from(element.querySelectorAll(selector)).filter(item=>item.checkVisibility()).map(item=>{
    const heading=item.matches('.import-job')?item.querySelector('.job-heading strong'):item;
-   const title=item.dataset.pageNumber?'Page '+item.dataset.pageNumber:item.matches('section.docx,.system-word-pages > div')?'Page '+(index+1):heading?.textContent.trim()||'';
+   const title=item.dataset.pageNumber?'Page '+item.dataset.pageNumber:heading?.textContent.trim()||'';
    const detail=item.nextElementSibling?.textContent.trim().slice(0,130)||'';
    return {kind:'landmark',position:item.getBoundingClientRect().top-offset+element.scrollTop,label:title.slice(0,100),detail};
   }).filter(item=>item.label);
@@ -245,7 +246,7 @@
   const top=horizontal?rect.bottom-lane:rect.top;
   const size=horizontal?rect.right-rect.left:rect.bottom-rect.top;
   const trackLength=Math.max(1,size-6),target=math.thumbLength(trackLength,view,content);
-  const length=bar.length&&!reduced.matches?bar.length+(target-bar.length)*(1-Math.exp(-14*delta)):target;
+  const length=bar.length&&!reduceMotion()?bar.length+(target-bar.length)*(1-Math.exp(-14*delta)):target;
   bar.length=Math.abs(target-length)<.15?target:length;
   bar.target=target;bar.trackLength=trackLength;bar.travel=Math.max(0,trackLength-bar.length);
   bar.maximum=maximum;bar.rtl=rtl;bar.position=math.position(value,maximum,bar.travel);

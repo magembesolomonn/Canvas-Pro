@@ -17,7 +17,8 @@
 .vs-grid article>button{display:block;width:100%;overflow:hidden;padding:0;border:0}
 .vs-grid img{display:block;width:100%;height:auto}
 .vs-actions{position:absolute;top:8px;right:8px;display:flex;opacity:0}
-.vs-grid article:hover .vs-actions,.vs-grid article:focus-within .vs-actions{opacity:1}
+.vs-grid article:focus-within .vs-actions{opacity:1}
+@media (hover:hover){.vs-grid article:hover .vs-actions{opacity:1}}
 .vs-detail{margin:auto;text-align:center;width:min(840px,90vw);padding:16px}
 .vs-detail img{width:100%;height:min(62vh,680px);object-fit:contain}
 .vs-tools{justify-content:center}

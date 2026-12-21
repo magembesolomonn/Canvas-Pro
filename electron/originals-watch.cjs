@@ -36,7 +36,8 @@ function createOriginalsWatch({ library, onChange = () => {}, debounce = 90 }) {
     try {
       fs.accessSync(originalPath(row.stored), fs.constants.F_OK);
     } catch (error) {
-      return error.code === 'ENOENT' && !row.trash && !row.missing && library.markMissing(id);
+      if (error.code !== 'ENOENT' || row.trash || row.missing) return false;
+      return fs.existsSync(directory) && library.markMissing(id);
     }
     return row.missing && library.markPresent(id);
   }
@@ -76,12 +77,16 @@ function createOriginalsWatch({ library, onChange = () => {}, debounce = 90 }) {
       const present = [], missing = [];
       await Promise.all(batch.map(async row => {
         if (closed || library.deleting.has(row.id)) return;
-        let exists = false;
-        try { await fs.promises.access(originalPath(row.stored), fs.constants.F_OK); exists = true; }
-        catch (error) { if (error.code !== 'ENOENT') return; }
-        if (exists) { if (row.missing) present.push(row.id); }
-        else if (!row.missing) missing.push(row.id);
+        try {
+          await fs.promises.access(originalPath(row.stored));
+          if (row.missing) present.push(row.id);
+        } catch (error) {
+          if (error.code === 'ENOENT' && !row.missing) missing.push(row.id);
+        }
       }));
+      if (missing.length) {
+        try { await fs.promises.access(directory); } catch { break; }
+      }
       if (closed) break;
       if (present.length || missing.length) changed.push(...library.applyPresence(present, missing));
       if (i + batchSize < rows.length) await new Promise(resolve => setImmediate(resolve));

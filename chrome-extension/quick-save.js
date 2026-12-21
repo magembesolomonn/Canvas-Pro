@@ -283,7 +283,7 @@
 
   async function trySocialSave(target){
     const core=globalThis.CanvasSocialCore; if(!core) return false;
-    let platform=''; try{platform=core.platformFor(location.href);}catch{platform='';}
+    let platform; try{platform=core.platformFor(location.href);}catch{platform='';}
     if(!platform) return false;
     const post=postElement(target)||target?.closest?.('main,[role="main"]'); if(!post) return false;
     let data; try{data=core.collect(post);}catch{return false;}
@@ -381,7 +381,7 @@
   function hasMediaDrag(e){ const t=e?.dataTransfer?.types; if(!t) return false; return [...t].some(x=>/text\/uri-list|text\/plain|text\/html|Files/i.test(x)); }
   document.addEventListener('dragstart',e=>{ if(!e.isTrusted||!current()) return; const item=pickMedia(e.target,{x:e.clientX,y:e.clientY}); if(item){ dragItem=item; show(item); } },true);
   document.addEventListener('dragenter',e=>{ if(!e.isTrusted||!current()) return; if(!hasMediaDrag(e) && !dragItem) return; inside++; if(!dragItem){ const item=pickMedia(e.target,{x:e.clientX,y:e.clientY}); if(item) dragItem=item; } show(dragItem); },true);
-  document.addEventListener('dragleave',e=>{ if(!inside) return; inside=Math.max(0,inside-1); if(inside===0) setTimeout(()=>{ if(inside===0) hide(); },150); },true);
+  document.addEventListener('dragleave',()=>{ if(!inside) return; inside=Math.max(0,inside-1); if(inside===0) setTimeout(()=>{ if(inside===0) hide(); },150); },true);
   document.addEventListener('dragend',hide,true);
   document.addEventListener('drop',e=>{ if(e.target!==host && !host?.shadowRoot?.contains(e.target)) hide(); },true);
   window.addEventListener('blur',()=>setTimeout(hide,120));

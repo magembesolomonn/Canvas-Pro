@@ -37,7 +37,7 @@ for(let i=0;i<80;i++){
  if(lastFooter&&Math.abs(box.top-lastFooter)<0.5)break;
  lastFooter=box.top;
 }
-const previous=$('#previous').getBoundingClientRect(),counter=$('#preview-index').getBoundingClientRect(),next=$('#next').getBoundingClientRect(),body=$('.preview-body').getBoundingClientRect(),footer=$('.preview-bottom').getBoundingClientRect();const original=selected;$('#next').click();const changed=selected!==original;$('#previous').click();const restored=selected===original;return {noHeader:!document.querySelector('.preview-top'),noFilename:!document.querySelector('#preview-name'),arrowsInFooter:$('#previous').parentElement===$('.preview-bottom')&&$('#next').parentElement===$('.preview-bottom'),horizontal:previous.right<=counter.left&&counter.right<=next.left,footerBelow:footer.top>=body.bottom-1,counter:$('#preview-index').textContent,changed,restored};})()`);console.log('PREVIEW_LAYOUT',JSON.stringify(previewLayout));if(!previewLayout.noHeader||!previewLayout.noFilename||!previewLayout.arrowsInFooter||!previewLayout.horizontal||!previewLayout.footerBelow||!previewLayout.changed||!previewLayout.restored||!previewLayout.counter.includes(' / '))throw new Error('Minimal preview layout or navigation failed');await new Promise(r=>setTimeout(r,150));fs.writeFileSync('/private/tmp/canvas-minimal-preview.png',(await win.webContents.capturePage()).toPNG());await evalJS('closePreview()');
+const body=$('.preview-body').getBoundingClientRect(),footer=$('.preview-bottom').getBoundingClientRect();const original=selected;const key=direction=>$('#preview').dispatchEvent(new KeyboardEvent('keydown',{key:direction,code:direction,bubbles:true,cancelable:true}));key('ArrowRight');const changed=selected!==original;key('ArrowLeft');const restored=selected===original;return {noHeader:!document.querySelector('.preview-top'),blankFooter:!$('.preview-bottom button')&&$('#preview-index').classList.contains('sr-only')&&$('#preview-index').getBoundingClientRect().width<=1,footerBelow:footer.top>=body.bottom-1,counter:$('#preview-index').textContent,changed,restored};})()`);console.log('PREVIEW_LAYOUT',JSON.stringify(previewLayout));if(!previewLayout.noHeader||!previewLayout.blankFooter||!previewLayout.footerBelow||!previewLayout.changed||!previewLayout.restored||!previewLayout.counter.includes(' / '))throw new Error('Minimal preview layout or keyboard navigation failed');await new Promise(r=>setTimeout(r,150));fs.writeFileSync('/private/tmp/canvas-minimal-preview.png',(await win.webContents.capturePage()).toPNG());await evalJS('closePreview()');
   const video=await evalJS("assets.find(a=>kind(a)==='video')?.id");
   if(video){const result=await evalJS(`(async()=>{select('${video}');openPreview();const m=previewPlayer.media;await new Promise((resolve,reject)=>{if(m.readyState>=1)return resolve();m.addEventListener('loadedmetadata',resolve,{once:true});m.addEventListener('error',()=>reject(new Error('Video load failed')),{once:true});});m.currentTime=Math.min(8,m.duration/2);await new Promise(resolve=>m.addEventListener('seeked',resolve,{once:true}));const info=await getMediaInfo(assetById.get('${video}'),true);return {duration:m.duration,playing:!m.paused,seek:m.currentTime,poster:info.poster,width:info.width,height:info.height};})()`);console.log('VIDEO',JSON.stringify(result));if(!result.width||!result.height)throw new Error('Video dimensions were not extracted');await evalJS('closePreview()');}
   if(video){
@@ -86,21 +86,22 @@ const previous=$('#previous').getBoundingClientRect(),counter=$('#preview-index'
     }
     if(!card)return {playing:false,released:false};
     card.dispatchEvent(new PointerEvent('pointerenter',{pointerType:'mouse'}));
-    for(let i=0;i<120&&(!hoverPlayer||hoverPlayer.media.paused);i++)await wait();
-    const playing=!!hoverPlayer&&!hoverPlayer.media.paused;
-    card.dispatchEvent(new PointerEvent('pointerleave',{pointerType:'mouse'}));
-    return {playing,released:hoverPlayer===null};
-  })()`);console.log('HOVER',JSON.stringify(hover));if(!hover.playing||!hover.released)throw new Error('Hover playback failed');await new Promise(resolve=>setTimeout(resolve,1000));
-  if(audio){const audioSpace=await evalJS(`(async()=>{
-    const card=document.querySelector('.card[data-id="${audio}"]');card.dispatchEvent(new PointerEvent('pointerenter',{pointerType:'mouse'}));
-    await new Promise(r=>setTimeout(r,250));
+    await new Promise(resolve=>setTimeout(resolve,1000));
+    const silent=hoverPlayer===null;
+    card.querySelector('.tile-play').click();
+    const opened=!$('#preview').hidden&&!!previewPlayer;
+    closePreview();
+    return {silent,opened};
+  })()`);console.log('AUDIO_CLICK',JSON.stringify(hover));if(!hover.silent||!hover.opened)throw new Error('Audio click playback failed');
+  if(audio){const audioClick=await evalJS(`(async()=>{
+    const card=document.querySelector('.card[data-id="${audio}"]');
+    card.querySelector('.tile-play').click();
     const info=await getMediaInfo(assetById.get('${audio}'),true);
-    const expectedWave=Boolean(hoverPlayer.element.querySelector('canvas'))===!info.artwork,cover=!!hoverPlayer.element.querySelector('.cover-art');
-    const art=hoverPlayer.element.querySelector('.cover-art img');if(art){const tile=hoverPlayer.element.parentElement.getBoundingClientRect(),bounds=art.getBoundingClientRect();if(Math.abs(tile.width-bounds.width)>2||Math.abs(tile.height-bounds.height)>2)throw Error('Hover artwork shrinks inside the audio tile');}const hovered=hoverPlayer.id,seek=hoverPlayer.element.querySelector('.seek');seek.focus();
-    seek.dispatchEvent(new KeyboardEvent('keydown',{key:' ',code:'Space',bubbles:true}));
-    const opened=!$('#preview').hidden&&selected===hovered&&!!previewPlayer&&hoverPlayer===null;
+    await new Promise(r=>setTimeout(r,250));
+    const expectedWave=Boolean(previewPlayer.element.querySelector('canvas'))===!info.artwork,cover=!!previewPlayer.element.querySelector('.cover-art');
+    const opened=!$('#preview').hidden&&selected==='${audio}'&&!!previewPlayer&&hoverPlayer===null;
     closePreview();return {expectedWave,cover,opened};
-  })()`);console.log('AUDIO_SPACE',JSON.stringify(audioSpace));if(!audioSpace.expectedWave||!audioSpace.cover||!audioSpace.opened)throw new Error('Audio hover or Space preview regression');}
+  })()`);console.log('AUDIO_CLICK_PREVIEW',JSON.stringify(audioClick));if(!audioClick.expectedWave||!audioClick.cover||!audioClick.opened)throw new Error('Audio click or preview regression');}
   fs.writeFileSync('/private/tmp/asset-library-gallery.png',(await win.webContents.capturePage()).toPNG());
   if(audio){await evalJS(`select('${audio}');openPreview()`);await new Promise(resolve=>setTimeout(resolve,500));const coverOnly=await evalJS("!document.querySelector('.full-player .cover-art img')||!document.querySelector('.full-player .player-wave')");if(!coverOnly)throw Error('Audio artwork still has a waveform in the viewer');console.log('AUDIO_ARTWORK_WITHOUT_WAVEFORM_OK');fs.writeFileSync('/private/tmp/asset-library-audio.png',(await win.webContents.capturePage()).toPNG());}
   const noArt=await evalJS(`(async()=>{const a=assets.find(a=>a.ext==='wav');select(a.id);openPreview();await window.library.mediaInfo(a.id,true);await new Promise(resolve=>setTimeout(resolve,100));return {noCover:!!document.querySelector('.audio-stage.no-cover'),peaks:(await getMediaInfo(a,true)).peaks?.length};})()`);console.log('NO_ART_AUDIO',JSON.stringify(noArt));if(!noArt.noCover||noArt.peaks!==512)throw new Error('Waveform fallback failed');

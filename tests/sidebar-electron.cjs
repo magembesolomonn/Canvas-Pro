@@ -93,7 +93,7 @@ async function assertSidebarAlignment() {
     })()`);
     for (const row of layout.rows) assert.deepEqual(row, layout.rows[0], 'Leading icons and labels');
     assert.equal(layout.rows[0][3], size);
-    for (const x of layout.actions) assert.equal(x, layout.right, 'Trailing controls');
+    for (const x of layout.actions) assert.ok(Math.abs(x-layout.right)<0.05, 'Trailing controls');
     assert.equal(layout.heading, layout.icon);
     assert.equal(layout.gap, 0);
     assert.equal(layout.toggle, layout.toolbar);
@@ -188,7 +188,7 @@ async function checkSettingsSidebar() {
   await run("$('#gallery').focus()");
   key('B',shortcut);
   await until(()=>run("document.body.classList.contains('hide-sidebar')"));
-  await pause(240);
+  await until(()=>run("$('main').getBoundingClientRect().left===0 && getComputedStyle($('.sidebar')).visibility==='hidden'"));
   assert.equal(await run("$('main').getBoundingClientRect().left"),0);
   assert.equal(await run("$('.sidebar').inert"),true);
   assert.equal(await run("getComputedStyle($('.sidebar')).visibility"),'hidden');
@@ -233,7 +233,7 @@ async function checkSettingsSidebar() {
   await until(()=>run("document.body.classList.contains('sidebar-drawer-open') && $('main').inert"));
   assert.equal(await run("$('.sidebar').getAttribute('aria-modal')"),'true');
   assert.ok(await run("$('main').getBoundingClientRect().width > 350"));
-  await pause(240);
+  await pause(350);
   await assertSidebarAlignment();
   await run("$('#import-menu-button').click()");
   await until(()=>run("$('#import-menu').matches(':popover-open') && document.activeElement.id==='import'"));

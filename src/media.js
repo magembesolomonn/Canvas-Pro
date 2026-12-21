@@ -124,7 +124,7 @@ function createPlayer(a,{compact=false,muted=false,scrubHover=true}={}){
   media.addEventListener('loadedmetadata',sync);media.addEventListener('timeupdate',sync);media.addEventListener('durationchange',sync);
   function paused(){toggle.replaceChildren(glyph(media.paused?'play':'pause'));toggle.setAttribute('aria-label',media.paused?'Play':'Pause');toggle.title=media.paused?'Play':'Pause';root.classList.toggle('playing',!media.paused);}
   media.addEventListener('play',paused);media.addEventListener('pause',paused);
-  media.addEventListener('error',()=>{error.textContent='This codec needs macOS Quick Look.';});
+  media.addEventListener('error',()=>{error.textContent=api.platform==='win32'?'Unable to play this file. Try opening it in another media player.':'This codec needs macOS Quick Look.';});
   seek.oninput=e=>{e.stopPropagation();if(Number.isFinite(media.duration)){requestSeek(Number(seek.value)/1000*media.duration);}};
   const scrub=e=>{const r=canvas.getBoundingClientRect();if(Number.isFinite(media.duration)&&r.width){media.currentTime=Math.max(0,Math.min(1,(e.clientX-r.left)/r.width))*media.duration;sync();}};
   canvas.onpointerdown=e=>{e.stopPropagation();canvas.setPointerCapture(e.pointerId);dragging=true;scrub(e);};canvas.onpointermove=e=>{if(dragging)scrub(e);};canvas.onpointerup=()=>dragging=false;canvas.onpointercancel=()=>dragging=false;

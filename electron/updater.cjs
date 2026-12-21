@@ -422,7 +422,6 @@ class Updater {
   async installMac(artifact) {
     let mount = null;
     let staged = null;
-    let old = null;
     let helper = null;
     try {
       const attached = await this.runCommand('/usr/bin/hdiutil', ['attach', '-nobrowse', '-noautoopen', '-readonly', '-plist', artifact.dmgPath], { timeout: 120000, maxBuffer: 4 * 1024 * 1024 });
@@ -466,7 +465,7 @@ class Updater {
       }
       const parent = path.dirname(this.appBundle);
       staged = path.join(parent, '.Canvas Pro Update-' + process.pid + '-' + this.now() + '.app');
-      old = this.appBundle + '.previous-update';
+      const old = this.appBundle + '.previous-update';
       await fs.promises.rm(staged, { recursive: true, force: true }).catch(() => {});
       await fs.promises.rm(old, { recursive: true, force: true }).catch(() => {});
       this.progress({ phase: 'install', message: 'Installing Canvas Pro ' + artifact.version + '…' });
