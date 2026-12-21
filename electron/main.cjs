@@ -423,7 +423,7 @@ function appearanceState(){
  return {dark,highContrast,theme:prefs.theme};
 }
 function windowsTitleBar(dark){
- return {color:'#00000000',symbolColor:dark?'#eeeeee':'#222222',height:56};
+ return {color:'#00000000',symbolColor:dark?'#eeeeee':'#222222',height:32};
 }
 function applyAppearanceWindow(){
  if(!win||win.isDestroyed())return;

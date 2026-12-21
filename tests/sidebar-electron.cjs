@@ -33,7 +33,7 @@ async function checkWindowsInspector() {
       body.classList.add('windows');
       body.classList.remove('hide-inspector');
       inspector.prepend(probe);
-      const heights = native ? [null, 40, 56, 72] : [40, 56, 72];
+      const heights = native ? [null, 32, 40, 56, 72] : [32, 40, 56, 72];
       return heights.map(height=>{
         if (height !== null) body.style.setProperty('--caption-height', height + 'px');
         const sidebar = $('.sidebar').getBoundingClientRect();
@@ -43,7 +43,7 @@ async function checkWindowsInspector() {
         const hit = document.elementFromPoint(panel.left + 40, caption - 2);
         return {caption, top:panel.top, bottom:panel.bottom, sidebarTop:sidebar.top,
           sidebarBottom:sidebar.bottom, scrollStart:panel.top + inspector.clientTop,
-          scrolled:inspector.scrollTop > 0, covered:hit === probe};
+          scrolled:inspector.scrollTop > 0, covered:inspector.contains(hit)};
       });
     } finally {
       probe.remove();
@@ -54,12 +54,12 @@ async function checkWindowsInspector() {
     }
   })()`);
   if (windows) {
-    assert.equal(layouts.length, 4, 'Windows must also test the native title bar');
-    assert.ok(layouts[0].caption > 0, 'Native caption buttons must be visible');
+    assert.equal(layouts.length, 5, 'Windows must also test the native title bar');
+    assert.ok(Math.abs(layouts[0].caption * win.webContents.getZoomFactor() - 32) <= 2, 'Native caption buttons must use the compact 32px strip');
     console.log('WINDOWS_INSPECTOR_LAYOUT', layouts[0]);
   }
   for (const layout of layouts) {
-    assert.equal(layout.top, layout.sidebarTop, 'Inspector and sidebar must start at the same height');
+    assert.ok(Math.abs(layout.top - layout.caption - layout.sidebarTop) <= 1, 'The entire inspector must clear the caption buttons by one panel gap');
     assert.equal(layout.bottom, layout.sidebarBottom);
     assert.ok(layout.scrollStart >= layout.caption - 1, 'Window buttons must stay above the scrollable details');
     assert.ok(layout.scrolled && !layout.covered);
