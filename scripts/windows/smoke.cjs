@@ -205,10 +205,10 @@ async function testWebImageInspector(evaluate,command,until){
    const input=document.querySelector('.inspector-name-input');
    const image=document.querySelector('.inspector-media');
    return [Boolean(image.compareDocumentPosition(input)&Node.DOCUMENT_POSITION_FOLLOWING),
-    parseFloat(getComputedStyle(input).fontSize)<16,document.querySelector('.inspector-source-url').value];
-  })()`),[true,true,source]);
+    parseFloat(getComputedStyle(input).fontSize)<16,document.querySelector('.inspector-source-url').value,document.querySelector('.inspector-source-url').readOnly];
+  })()`),[true,true,source,true]);
   assert.deepEqual(await evaluate(`[...document.querySelectorAll('.inspector-source button .sf-symbol')].map(icon=>
-   [icon.offsetWidth,icon.offsetHeight,icon.parentElement.offsetWidth])`),[[14,14,32],[14,14,32]]);
+   [icon.offsetWidth,icon.offsetHeight,icon.parentElement.offsetWidth])`),[[16,16,32]]);
   assert.equal(await evaluate("document.querySelectorAll('#inspector .inspector-add').length"),2);
   console.log('WINDOWS_FILE_DETAILS_CONTROLS_OK');
   await command('Page.bringToFront',{});
@@ -220,7 +220,7 @@ async function testWebImageInspector(evaluate,command,until){
   await until(`api.captureAssets(${JSON.stringify([id])}).then(([asset])=>asset.name===${JSON.stringify(name)})`,'saved item name');
   await until(`document.querySelector('.inspector-name-input')?.value===${JSON.stringify(name)}`,'updated name field');
   console.log('WINDOWS_INSPECTOR_RENAME_OK');
-  await evaluate(`document.querySelector('.inspector-source [aria-label="Copy source URL"]').click();true`);
+  await evaluate(`handleContextAction({action:'copy-source',ids:[${JSON.stringify(id)}]})`);
   let copiedURL='';
   for(let i=0;i<25&&copiedURL!==source;i++){
    copiedURL=execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-Command','Get-Clipboard -Raw'],{encoding:'utf8'}).trim();
