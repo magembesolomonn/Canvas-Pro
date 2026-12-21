@@ -46,7 +46,7 @@ try{
   return [Boolean(media.compareDocumentPosition(name)&Node.DOCUMENT_POSITION_FOLLOWING),parseFloat(getComputedStyle(name).fontSize)<16,url.value,url.readOnly];
  })()`),[true,true,source,true]);
  assert.deepEqual(await run(`[...document.querySelectorAll('.inspector-source button .sf-symbol')].map(icon=>
-  [icon.offsetWidth,icon.offsetHeight,icon.parentElement.offsetWidth,icon.style.getPropertyValue('--symbol').includes('name=globe')])`),[[16,16,32,true]]);
+  [icon.offsetWidth,icon.offsetHeight,icon.parentElement.offsetWidth,icon.style.getPropertyValue('--symbol').includes('name=link')])`),[[16,16,32,true]]);
  await run("$('.inspector-name-input').select()");
  await win.webContents.insertText('New picture name');
  win.webContents.sendInputEvent({type:'keyDown',keyCode:'Return'});
@@ -55,7 +55,8 @@ try{
  await run("$('.inspector-name-input').select()");
  await win.webContents.insertText('Discard this name');
  win.webContents.sendInputEvent({type:'keyDown',keyCode:'Escape'});
- assert.equal(await run("$('.inspector-name-input').value"),'New picture name');
+ await until(()=>run("$('.inspector-name-input').value==='New picture name'&&document.activeElement!==$('.inspector-name-input')"));
+ assert.equal((await run(`api.captureAssets(['${id}'])`))[0].name,'New picture name');
  await run(`handleContextAction({action:'copy-source',ids:['${id}']})`);
  await until(async()=>await clipboard.readText()===source);
  await run("$('.inspector-source [aria-label=\"Open source in browser\"]').click()");

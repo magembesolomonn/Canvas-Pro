@@ -25,7 +25,7 @@
   color: var(--scroll-ink);
   pointer-events: auto;
 }
-.overlay-scrollbar[hidden], .overlay-scroll-detail[hidden], .overlay-scroll-bubble[hidden] { display: none !important; }
+.overlay-scrollbar[hidden], .overlay-scroll-bubble[hidden] { display: none !important; }
 .overlay-scroll-track,
 .overlay-scroll-thumb,
 .overlay-scroll-ink {
@@ -115,7 +115,7 @@
 .overlay-scroll-mark.landmark.current::before { opacity: .55; }
 .overlay-scrollbar:is(:hover,.dragging) .overlay-scroll-mark.landmark { opacity: 1; pointer-events: auto; transition-delay: var(--mark-delay,0ms); }
 .overlay-scroll-mark.landmark::before { transform: scaleX(var(--landmark-scale,1)); }
-.overlay-scroll-detail, .overlay-scroll-bubble {
+.overlay-scroll-bubble {
   position: absolute;
   right: 44px;
   background: var(--surface-raised, Canvas);
@@ -130,9 +130,6 @@
   pointer-events: none;
   overflow-wrap: anywhere;
 }
-.overlay-scroll-detail strong { display: block; font-size: 12px; font-weight: 600; }
-.overlay-scroll-detail span { display: block; }
-.overlay-scroll-detail mark { background: var(--scroll-mark); color: Canvas; }
 .overlay-scroll-bubble {
   width: max-content;
   max-width: min(240px, 50vw);

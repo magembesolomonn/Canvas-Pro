@@ -1187,20 +1187,21 @@ app.whenReady().then(async () => {
     return dragFallbackIcon;
   }
   const dragIcons=new Map(),dragIconPending=new Set();
-  function dragIcon(file,ext){
-    if(dragIcons.has(ext))return dragIcons.get(ext);
-    const icon=fallbackDragIcon();
-    dragIcons.set(ext,icon);
-    app.getFileIcon(file,{size:'normal'}).then(found=>{if(!found.isEmpty())dragIcons.set(ext,found);}).catch(()=>{});
-    return icon;
+  function loadDragIcon(file,ext){
+    if(dragIconPending.has(ext)||dragIconPending.size>=100)return;
+    dragIconPending.add(ext);
+    app.getFileIcon(file,{size:'normal'}).then(icon=>{
+      if(icon.isEmpty())return;
+      dragIcons.set(ext,icon);
+      if(dragIcons.size>128)dragIcons.delete(dragIcons.keys().next().value);
+    }).catch(()=>{}).finally(()=>dragIconPending.delete(ext));
   }
   function prepareDragIcons(ids){
     for(const id of ids){
       if(typeof id!=='string')continue;
       let asset,file;
       try{asset=library.asset(id);if(asset.trash||dragIcons.has(asset.ext)||dragIconPending.has(asset.ext))continue;file=library.file(id);}catch{continue;}
-      dragIconPending.add(asset.ext);
-      app.getFileIcon(file,{size:'normal'}).then(icon=>{if(!icon.isEmpty())dragIcons.set(asset.ext,icon);}).catch(()=>{}).finally(()=>dragIconPending.delete(asset.ext));
+      loadDragIcon(file,asset.ext);
     }
   }
   ipcMain.on('prepare-drag',(event,ids)=>{trusted(event);if(Array.isArray(ids)&&ids.length<=100)prepareDragIcons(ids);});
@@ -1211,7 +1212,9 @@ app.whenReady().then(async () => {
       const records=checkedAssets(ids);
       const files=records.map(a=>library.file(a.id));
       if(!files.length)return;
-      const icon=dragIcons.get(records[0].ext)||dragIcon(files[0],records[0].ext);
+      const ext=records[0].ext;
+      if(!dragIcons.has(ext))loadDragIcon(files[0],ext);
+      const icon=dragIcons.get(ext)||fallbackDragIcon();
       event.sender.startDrag({file:files[0],files,icon});
     }catch(error){console.error('Drag failed:',error.message);}
   });

@@ -136,7 +136,7 @@ const result=await captureSocial({permalink,title:'Public fallback test',hasVide
   assert.equal(await social.evaluate(`document.querySelectorAll('[data-canvas-post-save]').length`),1);
   if(host==='x.com')assert.equal(await social.evaluate(`document.querySelector('#post-actions [data-canvas-post-save]')!==null`),true);
   await social.evaluate(`document.querySelector('[data-canvas-post-save]').shadowRoot.querySelector('button').click()`);
-  await poll(()=>social.evaluate(`document.querySelector('[data-canvas-post-save]').shadowRoot.querySelector('button').title.includes('already in library')`)).catch(async error=>{throw new Error(host+' save: '+error.message+' title='+await social.evaluate(`document.querySelector('[data-canvas-post-save]').shadowRoot.querySelector('button').title`));});
+  await poll(()=>social.evaluate(`document.querySelector('[data-canvas-post-save]').shadowRoot.querySelector('[role=status]').textContent.includes('already in library')`)).catch(async error=>{throw new Error(host+' save: '+error.message+' title='+await social.evaluate(`document.querySelector('[data-canvas-post-save]').shadowRoot.querySelector('button').title`));});
   const socialActivity=await social.evaluate(`document.querySelector('[data-canvas-capture-activity]')?.shadowRoot?.textContent`);assert.match(socialActivity,/saved/);
   await social.evaluate(`(()=>{const post=document.querySelector('${tag}');const clone=post.cloneNode(true);clone.querySelectorAll('[data-canvas-post-save]').forEach(n=>n.remove());document.body.append(clone);})()`);
   await poll(()=>social.evaluate(`document.querySelectorAll('[data-canvas-post-save]').length===2`));await wait(400);assert.equal(await social.evaluate(`document.querySelectorAll('[data-canvas-post-save]').length`),2);

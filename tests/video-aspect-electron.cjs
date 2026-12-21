@@ -11,7 +11,7 @@ async function verifyFlatControls(run, selector, ink) {
  const styles=await run(`(()=>{
   const controls=document.querySelector(${JSON.stringify(selector)});
   const style=getComputedStyle(controls), seek=getComputedStyle(controls.querySelector('.seek'));
-  const icons=[...controls.querySelectorAll('.player-button')].map(button=>{
+  const icons=[...controls.querySelectorAll('.player-button')].filter(button=>button.checkVisibility()).map(button=>{
    const style=getComputedStyle(button);
    const symbol=getComputedStyle(button.firstElementChild);
    return {surface:style.backgroundColor,ink:style.color,filter:style.filter,symbolFilter:symbol.filter,shadow:style.boxShadow};
@@ -121,9 +121,10 @@ for(const [width,height]of [[320,180],[640,160],[180,320],[240,240],[100,480]]){
  if(width===320||width===180){
   const ink=width===320?darkInk:videoInk;
   for(let attempt=0;attempt<80;attempt++){
-   if(await run(`Array.from(document.querySelectorAll('#preview .player-controls .player-button')).every(button=>getComputedStyle(button).color===${JSON.stringify(ink)})`))break;
+   if(await run(`Array.from(document.querySelectorAll('#preview .player-controls .player-button')).filter(button=>button.checkVisibility()).every(button=>getComputedStyle(button).color===${JSON.stringify(ink)})`))break;
    await wait(25);
   }
+  assert.ok(await run(`[...document.querySelectorAll('#preview .player-button')].filter(button=>button.checkVisibility()).length>=${width===320?4:2}`));
   await verifyFlatControls(run,'#preview .player-controls',ink);
  }
  if(width===320){

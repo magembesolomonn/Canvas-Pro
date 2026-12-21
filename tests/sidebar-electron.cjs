@@ -131,7 +131,7 @@ async function checkSettingsSidebar() {
     for (const row of layout.rows) assert.deepEqual(row, layout.search, 'Settings icons, labels and row height');
     for (const left of layout.titles) assert.equal(left, layout.search[0]);
     for (const gap of layout.gaps) assert.equal(gap, 0);
-    for (const gap of layout.sections) assert.equal(gap, size / 2);
+    for (const gap of layout.sections) assert.equal(gap, size / 4);
     for (const y of layout.centers) assert.ok(Math.abs(y - layout.centers[0]) < 0.1);
     if (size === 32) {
       const filtered = await run(`(()=>{
@@ -147,6 +147,16 @@ async function checkSettingsSidebar() {
   key('Enter');
   await until(()=>run("document.activeElement.id==='settings-title'"));
   assert.equal(await run("$('.settings-nav-item[aria-current=true]').dataset.settingsPane"), 'search-models');
+  const shortcutLayout=await run(`(()=>{
+    SettingsUI.show('shortcuts');
+    const rows=[...document.querySelectorAll('#settings-shortcuts .settings-row')];
+    return rows.length>0&&rows.every(row=>{
+      const style=getComputedStyle(row);
+      return row.offsetHeight>=44&&row.scrollWidth<=row.clientWidth+1&&
+        style.paddingLeft==='16px'&&style.paddingRight==='16px';
+    });
+  })()`);
+  assert.ok(shortcutLayout,'Shortcut rows need balanced insets and room for platform-specific keys');
   await run("$('#settings-close').click()");
   await until(()=>run("!$('#settings-dialog').open"));
   console.log('SETTINGS_SIDEBAR_LAYOUT_SEARCH_KEYBOARD_OK');

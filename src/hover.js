@@ -1,9 +1,5 @@
 (() => {
-  const groupSelector = '.player-controls,.floating-card,.canvas-dock,.canvas-history,.canvas-zoom,.canvas-actions,.preview-bottom,.library-header,.sidebar,.inspector,.web-bookmark-toolbar,.layout-menu,.command-grid,.command-palette,.vs-actions,.color-palette,.canvas-viewport,.vs-rail,.tag-chips';
-  let active, pending, group, timer, pressed, tip;
-  const warmUntil = new WeakMap();
-  const hover = matchMedia('(hover: hover)');
-  const groupOf = node => node?.closest(groupSelector) || node;
+  let active, timer, pressed, tip;
   const labelOf = node => node?.getAttribute('data-hover-label');
   function register(node) {
     if (!node.matches?.('[title]') || ['IFRAME','FRAME','HTML'].includes(node.tagName)) return;
@@ -23,14 +19,12 @@
     if (ids.length) active.setAttribute('aria-describedby',ids.join(' '));
     else active.removeAttribute('aria-describedby');
   }
-  function hide(keepGroup = false) {
+  function hide() {
     clearTimeout(timer);
-    pending = null;
     unlinkTooltip();
     active = null;
     tip?.classList.remove('visible');
     tip?.hidePopover();
-    if (!keepGroup) { if(group)warmUntil.delete(group); group = null; }
   }
   function show(node) {
     if (!node.isConnected || !labelOf(node) || node === pressed) return;
@@ -51,7 +45,6 @@
     ids.add(tip.id);
     node.setAttribute('aria-describedby',[...ids].join(' '));
     active = node;
-    group = groupOf(node);
     tip.classList.add('visible');
   }
   function eligible(node) {
@@ -68,45 +61,16 @@
     const node = event.target.closest?.('[data-hover-label]');
     return eligible(node) ? node : null;
   }
-  function delay(node) {
-    if (node.matches('.card')) return 900;
-    if (node.matches('#canvas-library,.command-card,.import-entry,.health-issue,.panel-resizer,.link-visual,.inspector-source-url')) return 700;
-    return 500;
-  }
-  function enter(node, immediate = false) {
-    clearTimeout(timer);
-    pending = node;
-    if (!node || node === pressed) return;
-    const nextGroup = groupOf(node);
-    const warm = (group === nextGroup && active) || performance.now() < (warmUntil.get(nextGroup)||0);
-    if (active && group !== nextGroup) { hide(); pending=node; }
-    if (immediate) timer = setTimeout(() => show(node),0);
-    else if (warm) show(node);
-    else timer = setTimeout(() => show(node),delay(node));
-  }
-  document.addEventListener('pointerover',event => {
-    if (event.pointerType === 'touch' || !hover.matches) return;
+  document.addEventListener('focusin',event => {
     const node=target(event);
-    if (node && node !== target({target:event.relatedTarget || document.body})) enter(node);
+    if (!node?.matches(':focus-visible')) return;
+    hide();
+    timer=setTimeout(()=>show(node),0);
   });
-  document.addEventListener('pointerout',event => {
-    const node=target(event);
-    if (node && node.contains(event.relatedTarget) && target({target:event.relatedTarget})===node) return;
-    if (pressed && !pressed.contains(event.relatedTarget)) pressed=null;
-    if (pending && !pending.contains(event.relatedTarget)) { clearTimeout(timer); pending=null; }
-    if (group && !group.contains(event.relatedTarget)) {
-      const previousGroup=group;
-      const grace=active?.matches('.card,.inspector-source-url,#canvas-library,.panel-resizer')?0:400;
-      hide(true);
-      warmUntil.set(previousGroup,performance.now()+grace);
-      group=null;
-    }
-  });
-  document.addEventListener('focusin',event => { const node=target(event); if (node && node.matches(':focus-visible')) enter(node,true); });
-  document.addEventListener('focusout',event => { if(active===event.target || pending===event.target) hide(); });
+  document.addEventListener('focusout',()=>hide());
   document.addEventListener('pointerdown',event => {
     hide();
-    pressed=target(event);
+    pressed=event.pointerType==='touch'?target(event):null;
     if(event.pointerType==='touch' && pressed) {
       const node=pressed;
       timer=setTimeout(()=>{pressed=null;show(node);},500);

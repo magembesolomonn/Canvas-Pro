@@ -331,9 +331,10 @@ function favoriteButton(a){const b=el('button','favorite-toggle'+(a.favorite?' i
 function placeholder(a){const d=el('div','file-placeholder');d.append(glyph(kind(a)==='link'?'link':kind(a)==='audio'?'audio':kind(a)==='video'?'video':'file'),el('span','',(a.ext||'FILE').toUpperCase()));return d;}
 function thumb(a,cls='',gallery=false,loading='lazy'){const img=el('img',cls);img.loading=loading;img.decoding='async';img.alt=a.name;img.src='asset://thumb/'+a.id+'?v=2'+(gallery?'&gallery':'');img.onload=()=>{if(img.naturalWidth&&img.naturalHeight)rememberRatio(a,img.naturalWidth/img.naturalHeight);};img.onerror=()=>{img.replaceWith(placeholder(a));};return img;}
 const thumbnailDimensions=new WeakMap();
-function showThumbnailDimensions(asset,host){
+function showThumbnailDimensions(asset,host,enabled=showDimensionsEnabled()){
+ if(!enabled||host.querySelector(':scope > .thumbnail-dimensions'))return;
  const type=kind(asset);
- if(!showDimensionsEnabled()||!['image','video'].includes(type)||host.querySelector(':scope > .thumbnail-dimensions'))return;
+ if(type!=='image'&&type!=='video')return;
  const badge=el('span','thumbnail-dimensions');
  badge.classList.toggle('video-dimensions',type==='video');
  badge.hidden=true;
@@ -347,8 +348,9 @@ function showThumbnailDimensions(asset,host){
  let request=thumbnailDimensions.get(asset);
  if(!request){
   request=(type==='video'?getMediaInfo(asset):api.imageSize(asset.id)).catch(()=>null).then(size=>{
-   if(!size?.width||!size?.height)thumbnailDimensions.delete(asset);
-   return size;
+   if(size?.width&&size?.height)return {width:size.width,height:size.height};
+   thumbnailDimensions.delete(asset);
+   return null;
   });
   thumbnailDimensions.set(asset,request);
  }
@@ -432,7 +434,7 @@ function renderWindow(anchorOverride=null){if(view==='canvas'||view==='infinite'
    card.style.setProperty('--surface-height',position.surfaceHeight+'px');
    card.style.setProperty('--card-width',position.width+'px');
   }
-  if(showDimensions&&position.y<scrollTop+viewportHeight&&position.y+position.height>scrollTop)showThumbnailDimensions(a,card);
+  if(showDimensions&&position.y<scrollTop+viewportHeight&&position.y+position.height>scrollTop)showThumbnailDimensions(a,card,showDimensions);
   const chosen=selection.ids.has(a.id),focused=a.id===selected;
   card.classList.toggle('selected',chosen);
   card.classList.toggle('focused',focused);
@@ -769,7 +771,7 @@ function inspectorSource(asset,url){
   open.type='button';
   open.title='Open source in browser';
   open.setAttribute('aria-label','Open source in browser');
-  open.append(glyph('globe',{size:16}));
+  open.append(glyph('link',{size:16}));
   row.append(input,open);
   return row;
 }
@@ -782,8 +784,8 @@ function renderInspector() {
   if(selection.ids.size>1){renderSelectionInspector();return;}
   const box=$('#inspector');
   if(colorFocus){renderColorDetails(box);return;}
-  box.replaceChildren(el('div','inspector-label','File details'));const a=current();
-  if(!a){const emptyIcon=el('div','inspector-empty-icon');emptyIcon.append(glyph('docText',{size:40}));box.append(emptyIcon,el('p','hint','Select a file to edit its name, notes, tags and collections. Press Space to preview it.'));return;}
+  box.replaceChildren();const a=current();
+  if(!a){const emptyIcon=el('div','inspector-empty-icon');emptyIcon.append(glyph('docText',{size:40}));box.append(el('div','inspector-label','File details'),emptyIcon,el('p','hint','Select a file to edit its name, notes, tags and collections. Press Space to preview it.'));return;}
   const k=kind(a);
   const similarButton=WorkbenchUI.canFindSimilar(a)?action('Find similar',()=>safe(()=>WorkbenchUI.similar(a.id)),'find-similar'):null;
   const url=URL.parse(a.url||'');
@@ -804,16 +806,15 @@ function renderInspector() {
     nameInput.blur();
   };
   const format=(a.ext||k||'File').toUpperCase();
-  box.append(inspectorPreview(a,format),nameInput);
-  if(hasSource)box.append(inspectorSource(a,url));
-  if(a.smart?.caption)box.append(el('p','inspector-caption',a.smart.caption));
-  const notes=field(a.notes||'','Notes…',notes=>update({notes}),true);
+  box.append(inspectorPreview(a,format));
+  if(k==='image'&&a.smart?.palette?.length)box.append(SmartCards.paletteSection(a));
+  const notes=field(a.notes||'','Notes…',notes=>update({notes},{asset:a}),true);
   notes.className='inspector-notes';
-
-  if(k==='image'){box.append(SmartCards.paletteSection(a));}
-  else if(k==='video'||k==='audio'){const mediaDetails=el('p','hint','Reading media information…');box.append(mediaDetails);api.mediaInfo(a.id,true).then(info=>{if(selected!==a.id||!mediaDetails.isConnected)return;mediaDetails.textContent=[info.duration?'Duration '+timecode(info.duration):'',info.width&&info.height?info.width+' × '+info.height:'',info.codec||'',info.artist||'',info.album||''].filter(Boolean).join(' · ')||'Media information unavailable';}).catch(()=>mediaDetails.textContent='Media information unavailable');}
+  notes.rows=3;
+  box.append(nameInput,notes);
+  if(hasSource)box.append(inspectorSource(a,url));
+  if(k==='video'||k==='audio'){const mediaDetails=el('p','hint','Reading media information…');box.append(mediaDetails);api.mediaInfo(a.id,true).then(info=>{if(selected!==a.id||!mediaDetails.isConnected)return;mediaDetails.textContent=[info.duration?'Duration '+timecode(info.duration):'',info.width&&info.height?info.width+' × '+info.height:'',info.codec||'',info.artist||'',info.album||''].filter(Boolean).join(' · ')||'Media information unavailable';}).catch(()=>mediaDetails.textContent='Media information unavailable');}
   else if(k==='link'&&a.captureMetadata){const metadata=a.captureMetadata;const source=section('Website');const details=el('dl','properties');for(const [label,value]of [['Original URL',metadata.pageUrl!==url?.href?metadata.pageUrl:''],['Website title',metadata.pageTitle],['Domain',URL.parse(metadata.pageUrl||'')?.hostname],['Capture date',metadata.capturedAt?new Date(metadata.capturedAt).toLocaleString():'']])if(value)details.append(propertyPair(label,value,label==='Original URL'||label==='Website title'));if(details.childElementCount){source.append(details);box.append(source);}}
-  if(similarButton)box.append(similarButton);
   const tags=el('section');
   const tagHead=el('div','inspector-section-head');
   tagHead.append(el('h3','','Tags'));
@@ -889,23 +890,26 @@ function renderInspector() {
   for(const name of collNames)collChips.append(collChip(name));
   collChips.hidden=!collNames.length;
   addInspectorEditor(coll,'Add to collection','collection',addCollection,name=>collNames.includes(name),collChips);
-  box.append(coll,notes);
-  const props=section(k==='image'?'Image properties':'File properties');
+  box.append(coll);
+  const props=section('Properties');
   const dl=el('dl','properties');
   function property(label,value){
     dl.append(propertyPair(label,value));
   }
-  property('Type',format);
   if(Number.isFinite(a.size))property('Size',bytes(a.size));
+  property('Type',format);
   if(k==='link'&&hasSource)property('Host',url.hostname);
-  for(const [label,date] of [['Imported',a.imported],['Created',a.created]]){
-    if(date&&Number.isFinite(new Date(date).getTime()))property(label,new Date(date).toLocaleDateString());
+  if(a.imported&&Number.isFinite(Date.parse(a.imported))){
+    property('Date imported',new Date(a.imported).toLocaleString(undefined,{dateStyle:'short',timeStyle:'short'}));
   }
   props.append(dl);
   box.append(props);
+  if(a.smart?.caption)box.append(el('p','inspector-caption',a.smart.caption));
+  if(similarButton)box.append(similarButton);
+  if(k==='image'&&!a.smart?.palette?.length)box.append(SmartCards.paletteSection(a));
   if(k==='image'){
    const dimensions=propertyPair('Dimensions','Reading…'),sizeValue=dimensions.lastElementChild;
-   dl.append(dimensions);
+   dl.prepend(dimensions);
    api.imageSize(a.id).then(size=>{
     if(!sizeValue.isConnected)return;
     if(size?.width&&size?.height)sizeValue.textContent=size.width+' × '+size.height;
@@ -932,7 +936,7 @@ function renderColorDetails(box){
    (name==='Items'||name==='Size'?stats:types).append(line);
   }
   const nearby=section('Nearby colours');
-  nearby.append(el('div','color-palette nearby-colour-grid'));
+  nearby.append(el('div','color-palette'));
   details.append(card,stats,el('div','color-detail-divider'),types,nearby);
   box.replaceChildren(el('div','inspector-label','Colour details'),details);
  }

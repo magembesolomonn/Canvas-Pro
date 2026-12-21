@@ -4,12 +4,12 @@
   --island-surface: #212121;
   --island-line: #ffffff12;
   --island-radius: 12px;
-  --island-gap: 10px;
-  --gallery-gap: 12px;
-  --gallery-pad: 16px;
+  --island-gap: var(--space-3);
+  --gallery-gap: var(--space-3);
+  --gallery-pad: var(--space-4);
   --radius-card: 6px;
   --traffic-light-inset: 104px;
-  --toolbar-left: 10px;
+  --toolbar-left: var(--island-gap);
 }
 body.hide-sidebar {
   --toolbar-left: var(--traffic-light-inset);
@@ -58,6 +58,7 @@ body.hide-sidebar {
 }
 
 .inspector {
+  --detail-line: color-mix(in srgb, var(--text) 12%, transparent);
   padding: var(--ui-panel-inset);
 }
 
@@ -90,7 +91,7 @@ main {
 }
 
 .card-meta {
-  padding: 4px 3px 0;
+  padding: var(--space-unit) var(--space-unit) 0;
   background: transparent;
   pointer-events: none;
 }
@@ -345,10 +346,6 @@ body.light-mode .settings-dialog .settings-search {
 .settings-dialog .settings-search:focus-within {
   border-color: var(--focus);
 }
-.settings-dialog .settings-scroll {
-  padding-inline: var(--ui-panel-inset);
-  padding-top: 10px;
-}
 .settings-dialog .settings-card {
   background: var(--settings-card);
   border: 0;
@@ -356,7 +353,17 @@ body.light-mode .settings-dialog .settings-search {
   border-radius: 10px;
   overflow: visible;
 }
-.settings-dialog .settings-card > * + .settings-row { border-top: 1px solid var(--settings-line); }
+.settings-card > .settings-row + .settings-row {
+  position: relative;
+}
+.settings-card > .settings-row + .settings-row::before {
+  content: "";
+  position: absolute;
+  inset-inline: var(--settings-inset);
+  inset-block-start: 0;
+  border-block-start: 1px solid var(--settings-line);
+  pointer-events: none;
+}
 .settings-dialog :is(.settings-copy small,.settings-note,.settings-subtle,.settings-nav-icon,.settings-search-icon,.settings-chevron),
 .settings-dialog .settings-search input::placeholder { color: var(--settings-secondary); }
 
@@ -395,15 +402,6 @@ body.light-mode .settings-dialog .settings-search {
 }
 .inspector section h3 {
   margin-bottom: var(--ui-copy-gap);
-}
-.settings-dialog .settings-copy {
-  gap: var(--ui-copy-gap);
-}
-.settings-dialog .settings-section-label {
-  padding-bottom: 6px;
-}
-.settings-dialog .settings-row {
-  padding-block: 9px;
 }
 .settings-dialog .settings-row-button {
   border-radius: 4px;
@@ -478,7 +476,9 @@ body.light-mode .settings-dialog .settings-search {
 
 .settings-dialog .settings-section-label {
   padding-inline: 0;
-  font-size: 16px;
+  margin-block: var(--ui-group-gap) var(--space-3);
+  font-size: 13px;
+  font-weight: 600;
 }
 .settings-dialog .settings-note {
   margin-inline: 0;
@@ -601,8 +601,6 @@ dialog .dialog-heading {
   font-variant-numeric: tabular-nums;
 }
 .settings-dialog .settings-card > .settings-row-button:not(:only-child) { border-radius: 0; }
-.settings-dialog .settings-card > .settings-row-button:first-child { border-start-start-radius: 10px; border-start-end-radius: 10px; }
-.settings-dialog .settings-card > .settings-row-button:last-child { border-end-start-radius: 10px; border-end-end-radius: 10px; }
 dialog.workbench-dialog :is(.dialog-heading,.canvas-export-actions) { background: inherit; }
 .selection-menu button { text-align: start; white-space: normal; }
 .bookmark-play > .sf-symbol { translate: 3px 0; }
@@ -801,11 +799,20 @@ dialog.prompt-dialog :is(.dialog-actions, .canvas-export-actions) > button:disab
   display: flex;
   align-items: center;
   flex: none;
-  gap: 2px;
-  padding: 2px;
-  border-radius: var(--ui-control-radius);
+  padding: 1px 3px;
+  border: 1px solid var(--settings-line);
+  border-radius: 999px;
+  corner-shape: round;
   background: var(--fill-hover);
 }
+.settings-history::before {
+  content: "";
+  height: 18px;
+  width: 1px;
+  background: var(--settings-line);
+  order: 1;
+}
+.settings-history #settings-forward { order: 2; }
 .settings-history button {
   display: grid;
   place-items: center;
@@ -813,45 +820,41 @@ dialog.prompt-dialog :is(.dialog-actions, .canvas-export-actions) > button:disab
   height: calc(var(--sb-row) - 4px);
   padding: 0;
   border: 0;
-  border-radius: 6px;
+  border-radius: 50%;
   background: transparent;
   color: var(--text);
 }
 .settings-history button:hover:not(:disabled) { background: var(--fill-active); }
 .settings-history button:disabled { color: var(--disabled); }
 .settings-history .sf-symbol { width: 14px; height: 14px; }
-.settings-dialog .settings-scroll { padding: 12px 28px 28px; }
+.settings-dialog .settings-scroll { padding: var(--space-2) var(--space-8) var(--space-6); }
 .settings-dialog .settings-intro {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-  padding: 12px 0 24px;
-  gap: 6px;
+  padding: var(--settings-inset);
+  margin: 0 calc(-1 * var(--settings-inset)) var(--ui-group-gap);
+  border-radius: 12px;
+  corner-shape: round;
+  background: var(--settings-card);
 }
 .settings-intro h3 {
-  margin: 4px 0 0;
-  font-size: 23px;
-  line-height: 1.2;
-  font-weight: 600;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.35;
+  font-weight: 500;
   color: var(--text);
 }
 .settings-dialog .settings-intro p {
-  margin: 0;
-  max-width: 52ch;
-  color: var(--muted);
-  font-size: 13px;
-  text-align: center;
-  line-height: 1.45;
+  margin: var(--ui-copy-gap) 0 0;
+  color: var(--settings-secondary);
+  font-size: 12px;
+  line-height: 1.35;
 }
 .settings-dialog .settings-intro + .settings-section-label { margin-top: 0; }
-.settings-dialog .settings-section-label { font-size: 14px; font-weight: 500; }
-.settings-dialog .settings-card { border-radius: 12px; }
-.settings-dialog .settings-row { min-height: 40px; padding-block: 11px; }
+.settings-dialog .settings-card { border-radius: 12px; corner-shape: round; }
+.settings-dialog .settings-card-shortcuts .settings-row { min-height: 44px; padding-block: var(--space-2); }
 .settings-dialog .settings-card > .settings-row-button:first-child { border-start-start-radius: 12px; border-start-end-radius: 12px; }
 .settings-dialog .settings-card > .settings-row-button:last-child { border-end-start-radius: 12px; border-end-end-radius: 12px; }
 .settings-dialog .settings-search { border-radius: 999px; corner-shape: round; }
-.settings-dialog .settings-nav-item { border-radius: 9px; }
+.settings-dialog .settings-nav-item { border-radius: 8px; corner-shape: round; }
 body.light-mode .settings-dialog .settings-nav-item.active .settings-nav-label { font-weight: 500; }
 body.light-mode .settings-dialog .settings-card :is(.settings-button:not(.settings-button-primary), select, .select-trigger),
 body.light-mode .settings-dialog .smart-settings button { background-color: var(--bg-primary); border-color: var(--line-field); }
@@ -869,7 +872,7 @@ body.light-mode .settings-dialog #settings-theme { background: transparent; }
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
+  gap: var(--ui-copy-gap);
   min-width: 74px;
   padding: 4px;
   background: transparent;
@@ -928,3 +931,99 @@ body.light-mode .settings-dialog #settings-theme button[aria-checked="true"] { b
 @container (max-width: 500px) {
   .settings-dialog .settings-row:has(#settings-theme) { flex-direction: column; align-items: stretch; }
 }
+
+#inspector:has(> .inspector-name-input) {
+  --line-field: var(--detail-line);
+  padding-inline: 10px;
+  padding-block: 14px 20px;
+}
+#inspector:has(> .inspector-name-input) > .inspector-media {
+  margin-bottom: 9px;
+  border-radius: 5px;
+}
+#inspector .inspector-media[data-format]::after {
+  inset: 4px auto auto 4px;
+  padding: 2px 5px;
+  font: 12px/1.25 ui-monospace, monospace;
+  color: white;
+  background: rgb(0 0 0 / 52%);
+}
+#inspector .color-palette:has(> .color-swatch) {
+  justify-content: center;
+  margin: 0 auto var(--space-2);
+  width: fit-content;
+  max-width: 100%;
+  padding: 6px 7px;
+  corner-shape: round;
+  border: 1px solid var(--detail-line);
+  border-radius: 24px;
+  gap: 6px;
+}
+#inspector .color-palette .color-swatch {
+  width: 14px;
+  height: 14px;
+  min-width: 14px;
+  border: 0;
+  box-shadow: inset 0 0 0 1px #00000009;
+}
+#inspector .color-palette .color-swatch:hover {
+  outline: 1px solid var(--muted);
+  outline-offset: 2px;
+}
+body #inspector:has(> .inspector-name-input) > :is(.inspector-name-input,.inspector-notes,.inspector-source) {
+  display: block;
+  margin: 0 0 8px;
+  corner-shape: round;
+  border: 1px solid var(--detail-line);
+  border-radius: 6px;
+  color: var(--text);
+  box-shadow: none;
+}
+body.light-mode #inspector:has(> .inspector-name-input) > :is(.inspector-name-input,.inspector-notes,.inspector-source) {
+  background: #f7f7f7;
+}
+body #inspector:has(> .inspector-name-input) > :is(.inspector-name-input,.inspector-notes,.inspector-source):focus-within {
+  border-color: var(--focus);
+}
+body #inspector:has(> .inspector-name-input) > .inspector-source {
+  display: flex;
+  overflow: hidden;
+}
+#inspector .inspector-source-url { min-width: 0; color: var(--text); }
+#inspector .inspector-source button { border-inline-start: 1px solid var(--detail-line); }
+#inspector:has(> .inspector-name-input) > section {
+  margin-top: 8px;
+}
+#inspector:has(> .inspector-name-input) section h3 { margin-bottom: 4px; font-weight: 400; }
+#inspector:has(> .inspector-name-input) .inspector-section-head h3 { margin: 0; }
+#inspector:has(> .inspector-name-input) .inspector-section-head { margin-bottom: 0; }
+body #inspector:has(> .inspector-name-input) .inspector-chip-row .chip {
+  font-size: var(--ui-label);
+  font-weight: 400;
+  min-height: 26px;
+  corner-shape: round;
+  border: 1px solid var(--detail-line);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--text) 4%, transparent);
+}
+body #inspector:has(> .inspector-name-input) .inspector-add:not(:hover,:focus-visible,[aria-expanded=true]) {
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted);
+}
+#inspector:has(> .inspector-name-input) .properties {
+  grid-template-columns: minmax(0,1fr);
+  background: transparent;
+  gap: 4px;
+  padding: 0;
+  margin: 0;
+  line-height: 1.4;
+}
+#inspector:has(> .inspector-name-input) .properties > div {
+  display: grid;
+  grid-template-columns: minmax(0,44%) minmax(0,1fr);
+  align-items: baseline;
+  gap: var(--space-2);
+}
+#inspector:has(> .inspector-name-input) .properties dt { color: var(--text); }
+#inspector:has(> .inspector-name-input) .properties dd { color: var(--muted); }

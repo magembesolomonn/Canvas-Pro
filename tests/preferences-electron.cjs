@@ -101,7 +101,7 @@ const before=await js("document.body.classList.contains('hide-sidebar')");shortc
  await js("$('#settings-interface-size').value='1';$('#settings-interface-size').dispatchEvent(new Event('change'));$('#settings-reduce-motion').click();$('#settings-dialog').close()");
  await wait(150);
  console.log('SIDEBAR_UPDATE_AND_ACCESSIBILITY_OK');
- const glass=await js(`(async()=>{const state=await api.appearanceState();applyAppearance(state);return {state,enabled:document.body.classList.contains('native-glass'),background:getComputedStyle($('.sidebar')).backgroundColor,main:getComputedStyle($('main')).backgroundColor,window:getComputedStyle(document.body).backgroundColor};})()`);console.log('SIDEBAR_SOLID',JSON.stringify(glass));assert.equal(glass.enabled,false,'The window still paints a translucent sidebar.');assert.equal(glass.state.nativeGlass,undefined,'The appearance state still carries a glass choice.');assert.equal(glass.state.reducedTransparency,undefined,'The appearance state still carries a transparency choice.');assert.equal(glass.background,'rgb(33, 33, 33)');assert.equal(glass.main,'rgba(0, 0, 0, 0)');
+ const glass=await js(`(async()=>{const state=await api.appearanceSet({theme:'dark'});applyAppearance(state);return {state,enabled:document.body.classList.contains('native-glass'),background:getComputedStyle($('.sidebar')).backgroundColor,main:getComputedStyle($('main')).backgroundColor,window:getComputedStyle(document.body).backgroundColor};})()`);console.log('SIDEBAR_SOLID',JSON.stringify(glass));assert.equal(glass.enabled,false,'The window still paints a translucent sidebar.');assert.equal(glass.state.nativeGlass,undefined,'The appearance state still carries a glass choice.');assert.equal(glass.state.reducedTransparency,undefined,'The appearance state still carries a transparency choice.');assert.equal(glass.background,'rgb(33, 33, 33)');assert.equal(glass.main,'rgba(0, 0, 0, 0)');
 assert.equal(glass.window,'rgb(10, 10, 10)');
  const darkSettings=await js(`(()=>{SettingsUI.open('library');const read=selector=>getComputedStyle($(selector)).backgroundColor;const palette={rail:read('.settings-sidebar'),content:read('.settings-body'),card:read('.settings-card'),selected:read('.settings-nav-item.active')};$('#settings-dialog').close();return palette;})()`);
  assert.deepEqual(darkSettings,{rail:'rgb(39, 39, 40)',content:'rgb(34, 34, 35)',card:'rgb(37, 37, 38)',selected:'rgb(53, 53, 55)'});
@@ -127,6 +127,13 @@ assert.equal(lightPalette.sidebar,'rgb(242, 242, 242)');assert.equal(lightPalett
   return {rail:read('.settings-sidebar','backgroundColor'),content:read('.settings-body','backgroundColor'),card:read('.settings-card','backgroundColor'),selected:read('.settings-nav-item.active','backgroundColor'),search:read('.settings-search','backgroundColor'),focus};
  })()`);
  assert.deepEqual(settingsPalette,{rail:'rgb(242, 242, 242)',content:'rgb(255, 255, 255)',card:'rgb(242, 242, 242)',selected:'rgb(229, 229, 229)',search:'rgb(255, 255, 255)',focus:'rgb(104, 104, 104)'});
+ const grouping=await js(`(()=>{
+  SettingsUI.show('shortcuts');
+  const row=$('#settings-shortcuts .settings-row + .settings-row');
+  const line=getComputedStyle(row,'::before');
+  return [row.offsetHeight,getComputedStyle(row).borderTopWidth,line.left,line.right,line.borderTopWidth];
+ })()`);
+ assert.deepEqual(grouping,[44,'0px','16px','16px','1px']);
  const settingsNavigation=await js(`(async()=>{
   SettingsUI.show('library');SettingsUI.show('appearance');
   const previews=[...$('#settings-theme').querySelectorAll('.settings-theme-preview')];

@@ -146,7 +146,16 @@ require('../electron/main.cjs');
  await require('./compact-layout.cjs')(run);
  const paletteHex=await run(`assetById.get('${ids['Landscape.png']}').smart.palette[0].hex`);
  await run(`select('${ids['Landscape.png']}');renderInspector()`);
- assert.equal(await run("!![...document.querySelectorAll('#inspector h3')].find(heading=>heading.textContent==='Image properties')?.nextElementSibling?.checkVisibility()"),true);
+ assert.equal(await run("!![...document.querySelectorAll('#inspector h3')].find(heading=>heading.textContent==='Properties')?.nextElementSibling?.checkVisibility()"),true);
+ const paletteStyle=()=>run(`(()=>{
+  const palette=$('#inspector .color-palette'),style=getComputedStyle(palette);
+  return [style.borderRadius,style.borderWidth,style.padding,style.gap,getComputedStyle(palette.querySelector('button')).width];
+ })()`);
+ const filePalette=await paletteStyle();
+ assert.equal(await run(`[...document.querySelectorAll('#inspector > section')].every(section=>{
+  const style=getComputedStyle(section);
+  return style.borderTopWidth==='0px'&&style.paddingTop==='0px'&&parseFloat(style.marginTop)<=8;
+ })`),true,'File sections should be compact and divider-free');
  const editors=await run(`(()=>{
   const previous=document.body.classList.contains('light-mode');
   document.body.classList.add('light-mode');
@@ -172,14 +181,14 @@ require('../electron/main.cjs');
   }finally{document.body.classList.toggle('light-mode',previous);}
  })()`);
  assert.equal(editors.length,2);
- for(const editor of editors)assert.deepEqual(editor,{hidden:true,opened:true,hasCreate:true,focusedField:true,fills:['rgb(242, 242, 242)',...Array(4).fill('rgb(255, 255, 255)')],closed:true});
+ for(const editor of editors)assert.deepEqual(editor,{hidden:true,opened:true,hasCreate:true,focusedField:true,fills:['rgb(242, 242, 242)',...Array(2).fill('rgb(247, 247, 247)'),'rgb(255, 255, 255)','rgba(0, 0, 0, 0)'],closed:true});
  const lightControls=await run(`(()=>{
   const previous=document.body.classList.contains('light-mode');
   document.body.classList.add('light-mode');
   try{
    const read=(selector,property)=>getComputedStyle($(selector))[property];
    const properties=read('#inspector .properties','backgroundColor');
-   const field=read('.inspector-name-input','borderColor');
+   const field=read('.inspector-name-input','borderColor')!=='rgba(0, 0, 0, 0)';
    const search=read('.library-header .search','borderColor');
    CommandPalette.open();
    const command=read('.command-palette','backgroundColor');
@@ -191,7 +200,7 @@ require('../electron/main.cjs');
    return {properties,field,search,command,selection,nav};
   }finally{document.body.classList.toggle('light-mode',previous);}
  })()`);
- assert.deepEqual(lightControls,{properties:'rgba(0, 0, 0, 0)',field:'rgba(0, 0, 0, 0)',search:'rgba(0, 0, 0, 0)',command:'rgb(255, 255, 255)',selection:'#e5e5e5',nav:true});
+ assert.deepEqual(lightControls,{properties:'rgba(0, 0, 0, 0)',field:true,search:'rgba(0, 0, 0, 0)',command:'rgb(255, 255, 255)',selection:'#e5e5e5',nav:true});
  const prompts=await run(`(async()=>{
   const previous=document.body.classList.contains('light-mode'),results=[];
   try{
@@ -234,7 +243,7 @@ require('../electron/main.cjs');
      check('#view-title',16,600,'--text'),
      check('.sidebar nav button',13,400,'--text'),
      check('.inspector-name-input',13,400,'--text'),
-     check('#inspector h3',12,500,'--muted'),
+     check('#inspector h3',12,400,'--muted'),
      check('#count',12,400,'--tertiary')
     ];
    });
@@ -261,7 +270,8 @@ require('../electron/main.cjs');
  assert.equal(colours.count,6,'The test palette should show six nearby colours');
  assert.equal(colours.rows.length,1,'Nearby colours should stay on one row');
  assert.ok(colours.radii.every(radius=>radius==='50%'),'Nearby colour swatches are not circular');
- assert.ok(colours.sizes.every(size=>size==='24px'),'Nearby colour swatches are not the standard size');
+ assert.deepEqual(await paletteStyle(),filePalette,'Nearby colours should match the selected file palette');
+ assert.ok(colours.sizes.every(size=>size==='14px'),'Nearby colour swatches should be compact');
  assert.equal(new Set(colours.colours).size,colours.count,'Nearby colours repeat, so the set is not varied');
  assert.ok(colours.section.includes('Nearby colours'),'The Nearby colours section is missing');
 

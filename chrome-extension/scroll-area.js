@@ -77,16 +77,15 @@
   surface.setAttribute('aria-hidden','true');
   const track=node('div','overlay-scroll-track'),thumb=node('div','overlay-scroll-thumb');
   const ink=node('div','overlay-scroll-ink'),marks=node('div','overlay-scroll-marks');
-  const detail=node('div','overlay-scroll-detail'),bubble=node('div','overlay-scroll-bubble');
+  const bubble=node('div','overlay-scroll-bubble');
   thumb.append(ink);
-  surface.append(track,thumb,marks,detail,bubble);
+  surface.append(track,thumb,marks,bubble);
   portal(element).append(surface);
-  const bar={area,surface,thumb,ink,marks,detail,bubble,horizontal,length:0,target:0,travel:0,maximum:0,position:0,hover:false,drag:null,markItems:[],lastMarks:null,active:false};
+  const bar={area,surface,thumb,ink,marks,bubble,horizontal,length:0,target:0,travel:0,maximum:0,position:0,hover:false,drag:null,markItems:[],lastMarks:null,active:false};
   const coordinate=event=>horizontal?event.clientX:event.clientY;
   surface.addEventListener('pointerenter',()=>{bar.hover=true;schedule();});
   surface.addEventListener('pointerleave',()=>{
    bar.hover=false;
-   detail.hidden=true;
    area.showUntil=performance.now()+800;
    schedule();
   });
@@ -98,7 +97,6 @@
   }
   surface.addEventListener('pointermove',event=>{
    if(!bar.drag&&!horizontal&&bar.hover){
-    detail.hidden=!event.target.closest('.overlay-scroll-mark');
     for(const {item,marker} of bar.markItems){
      if(item.kind!=='landmark')continue;
      const bounds=marker.getBoundingClientRect();
@@ -151,32 +149,8 @@
   }
   surface.addEventListener('lostpointercapture',event=>{if(!(event.buttons&1))release();});
   bar.release=release;
-  detail.hidden=bubble.hidden=true;
+  bubble.hidden=true;
   return bar;
- }
- function markLabel(mark){
-  const label=node('strong','overlay-scroll-detail-title');
-  label.textContent=mark.label||'';
-  return label;
- }
- function showDetail(bar,mark,event){
-  const detail=bar.detail;
-  detail.replaceChildren();
-  if(mark.label)detail.append(markLabel(mark));
-  if(mark.before!==undefined){
-   const line=node('span','');
-   line.append(document.createTextNode(mark.before));
-   const match=node('mark','');match.textContent=mark.match;line.append(match,document.createTextNode(mark.after));
-   detail.append(line);
-  }else if(mark.detail){const line=node('span','');line.textContent=mark.detail;detail.append(line);}
-  detail.hidden=false;
-  const surface=bar.surface.getBoundingClientRect();
-  const max=Math.max(0,innerHeight-detail.offsetHeight-8);
-  detail.style.top=Math.max(8,Math.min(max,event.clientY-detail.offsetHeight/2))-surface.top+'px';
-  const left=surface.left-detail.offsetWidth-44;
-  const x=left>=8?left:Math.min(innerWidth-detail.offsetWidth-8,surface.right+12);
-  detail.style.left=Math.max(8,x)-surface.left+'px';
-  detail.style.right='auto';
  }
  function rebuildMarks(bar,items,maximum,view){
   const old=bar.lastMarks;
@@ -197,14 +171,11 @@
    const fraction=Math.max(0,Math.min(1,item.position/Math.max(1,maximum+view)));
    marker.style.top=(fraction*100)+'%';
    if(item.kind==='landmark')marker.style.setProperty('--mark-delay',Math.min(300,bar.markItems.length*30)+'ms');
-   marker.addEventListener('pointerenter',event=>showDetail(bar,item,event));
-   marker.addEventListener('pointerleave',()=>{bar.detail.hidden=true;});
    marker.addEventListener('pointerdown',event=>{event.stopPropagation();event.preventDefault();});
    marker.addEventListener('click',event=>{
     event.stopPropagation();
     if(item.activate)item.activate();
     else scrollAxis(bar.area.element,false,item.position-(item.kind==='search'?view*.35:24),true);
-    bar.detail.hidden=true;
    });
    bar.marks.append(marker);
    bar.markItems.push({item,marker});
@@ -224,8 +195,7 @@
   return Array.from(element.querySelectorAll(selector)).filter(item=>item.checkVisibility()).map(item=>{
    const heading=item.matches('.import-job')?item.querySelector('.job-heading strong'):item;
    const title=item.dataset.pageNumber?'Page '+item.dataset.pageNumber:heading?.textContent.trim()||'';
-   const detail=item.nextElementSibling?.textContent.trim().slice(0,130)||'';
-   return {kind:'landmark',position:item.getBoundingClientRect().top-offset+element.scrollTop,label:title.slice(0,100),detail};
+   return {kind:'landmark',position:item.getBoundingClientRect().top-offset+element.scrollTop,label:title.slice(0,100)};
   }).filter(item=>item.label);
  }
  function refreshMarks(area){
