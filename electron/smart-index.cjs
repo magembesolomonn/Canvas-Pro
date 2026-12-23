@@ -2,6 +2,7 @@ const VISUAL_EXTENSIONS="'jpg','jpeg','jfif','jpe','png','webp','gif','avif','he
 const fs=require('node:fs'),path=require('node:path');
 const {spawn,execFile}=require('node:child_process'),{promisify}=require('node:util');const execute=promisify(execFile);
 const {expand,moodWords,meaninglessName,proposedName,legacyFallbackName,captionName}=require('./smart-language.cjs');
+const {readTextPreview}=require('./text-preview.cjs');
 function needsCaption(asset,originalName){
  return meaninglessName(asset.name)||(!!originalName&&asset.name===legacyFallbackName(asset));
 }
@@ -144,7 +145,7 @@ class SmartIndex{
   const a=this.library.asset(id);
   if(a.trash||this.library.deleting.has(id))return false;
   if(['txt','md','csv','json','html','htm','xml','log','js','css','ts'].includes(a.ext)&&a.size<2*1024*1024){
-   const extracted=(await fs.promises.readFile(this.library.file(id),'utf8')).slice(0,50000);
+   const extracted=(await readTextPreview(this.library.file(id))).text.slice(0,50000);
    if(this.closed||this.library.deleting.has(id))return false;
    const current=this.library.asset(id);
    if(current.trash)return false;
@@ -251,7 +252,7 @@ class SmartIndex{
      if(a.trash||this.library.deleting.has(id))return;
      let extracted='',labels=[],swatches=[],error;
      if(['txt','md','csv','json','html','htm','xml','log','js','css','ts'].includes(a.ext)&&a.size<2*1024*1024){
-       extracted=(await fs.promises.readFile(this.library.file(id),{encoding:'utf8',signal})).slice(0,50000);
+       extracted=(await readTextPreview(this.library.file(id),signal)).text.slice(0,50000);
      }
      const visual=/^(png|jpe?g|jfif|jpe|webp|avif|gif|heic|heif|tiff?|psd|eps|bmp|svg|pdf|mp4|mov|m4v|webm|mp3|m4a|wav|flac|aac|url|webloc)$/.test(a.ext);
      if(visual){

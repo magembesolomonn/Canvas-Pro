@@ -11,7 +11,7 @@ const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const letterPath=process.env.CANVAS_TEST_STUDENT_WARNING_LETTER||process.env.CANVAS_WORD_LAYOUT_FIXTURE;
 const letterName='Student Warning Letter.docx';
 const videoName='Fullscreen contrast.webm';
-const textName='Document reader UTF-16.txt';
+const textName='Document reader UTF-16.log';
 
 function pdfFixture(){
  const first='0.86 0 0.72 rg\n48 48 504 696 re f\n';
@@ -508,17 +508,17 @@ async function exercise(testMode){
   if(testMode){
    await evaluate('closePreview();true');
    await openFixture(textName);
-   await until("$('.text-preview')?.textContent.startsWith('Windows text preview – UTF-16')",'UTF-16 TXT preview');
+   await until("$('.text-preview')?.textContent.startsWith('Windows text preview – UTF-16')",'UTF-16 text preview');
    await findText('End of text fixture');
-   await until("$('.document-find-count').textContent==='1 / 1' && $('.text-reader-scroll').scrollTop>0",'TXT search and scroll');
+   await until("$('.document-find-count').textContent==='1 / 1' && $('.text-reader-scroll').scrollTop>0",'Text search and scroll');
    assert.ok(await evaluate(`(()=>{
     const text=$('.text-preview'), range=document.createRange();
     range.setStart(text.firstChild,0);range.setEnd(text.firstChild,7);
     getSelection().removeAllRanges();getSelection().addRange(range);
     return document.dispatchEvent(new KeyboardEvent('keydown',{key:'c',ctrlKey:true,cancelable:true}));
-   })()`),'Copy should preserve the selected TXT text');
+   })()`),'Copy should preserve the selected text');
    await evaluate('closePreview();openPreview();true');
-   await until("$('.text-reader-scroll').scrollTop>0",'TXT reading position');
+   await until("$('.text-reader-scroll').scrollTop>0",'Text reading position');
    console.log('WINDOWS_TXT_READER_OK');
 
    await evaluate("closePreview();document.body.classList.add('light-mode');true");

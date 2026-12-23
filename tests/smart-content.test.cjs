@@ -117,6 +117,10 @@ test('fast text indexing exposes imported notes and link metadata while backgrou
   library.setCaptureMetadata(link,{linkPreview:{url:'https://example.com/article',title:'Harbor lights',excerpt:'Harbor lights over quiet water',updatedAt:Date.now(),type:'article'}});
   await wait(()=>index.info(link)?.excerpt?.includes('Harbor lights'));
   assert.ok((await index.search('harbor')).includes(link));
+  const encodedFile=path.join(root,'Encoded.txt');fs.writeFileSync(encodedFile,Buffer.from('\ufeffAthletic harbor notes\n','utf16le'));
+  const encoded=(await library.importFile(encodedFile)).imported;
+  await wait(()=>index.info(encoded)?.excerpt?.includes('Athletic harbor notes'));
+  assert.ok((await index.search('athletic')).includes(encoded));
   assert.ok(updates.some(update=>update.id===note&&update.smart?.excerpt?.includes('tidal')));
  }finally{await index.close();library.close();fs.rmSync(root,{recursive:true,force:true});}
 });
