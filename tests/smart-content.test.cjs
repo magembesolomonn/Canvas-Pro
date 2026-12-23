@@ -101,3 +101,37 @@ test('content-based names apply only to generic filenames and retain the origina
   assert.equal(library.asset(named).name,'Screen shot of the finished layout.png');
  }finally{await index.close();library.close();fs.rmSync(root,{recursive:true,force:true});}
 });
+
+test('fast text indexing exposes imported notes and link metadata while background indexing is paused',async()=>{
+ const root=fs.mkdtempSync('/private/tmp/canvas-smart-fast-'),library=new Library(path.join(root,'Library')),updates=[];
+ const index=new SmartIndex({library,thumbnail:async()=>null,nativeImage:{},testMode:true,onUpdate:value=>updates.push(value)});
+ const wait=async(check,timeout=5000)=>{const end=Date.now()+timeout;while(Date.now()<end){if(check())return;await new Promise(r=>setTimeout(r,20));}throw Error('Fast indexing timed out');};
+ try{
+  const noteFile=path.join(root,'Idea.md');fs.writeFileSync(noteFile,'A small idea about tidal gardens and quiet paths.');
+  const note=(await library.importFile(noteFile)).imported;
+  await wait(()=>index.info(note)?.excerpt?.includes('tidal gardens'));
+  assert.equal(index.state().paused,true);
+  assert.ok((await index.search('tidal')).includes(note));
+  const linkFile=path.join(root,'Link.url');fs.writeFileSync(linkFile,'[InternetShortcut]\nURL=https://example.com/article\n');
+  const link=(await library.importFile(linkFile)).imported;
+  library.setCaptureMetadata(link,{linkPreview:{url:'https://example.com/article',title:'Harbor lights',excerpt:'Harbor lights over quiet water',updatedAt:Date.now(),type:'article'}});
+  await wait(()=>index.info(link)?.excerpt?.includes('Harbor lights'));
+  assert.ok((await index.search('harbor')).includes(link));
+  assert.ok(updates.some(update=>update.id===note&&update.smart?.excerpt?.includes('tidal')));
+ }finally{await index.close();library.close();fs.rmSync(root,{recursive:true,force:true});}
+});
+
+test('bulk text embedding through the native tool returns vectors without hanging',{skip:process.platform!=='darwin'||!fs.existsSync(path.join(__dirname,'../bin/text-tool'))},async()=>{
+ const root=fs.mkdtempSync('/private/tmp/canvas-smart-embed-'),library=new Library(path.join(root,'Library'));
+ const index=new SmartIndex({library,thumbnail:async()=>null,nativeImage:{},testMode:true});
+ try{
+  const file=path.join(root,'article.txt');fs.writeFileSync(file,'A quiet harbor at dusk with lanterns reflecting on the water. '.repeat(30));
+  const id=(await library.importFile(file)).imported;
+  const text=fs.readFileSync(file,'utf8');
+  index.put(id,{text,version:1});
+  const started=Date.now();
+  await index.backfillText({id,text},new AbortController().signal);
+  assert.ok(library.db.prepare('SELECT COUNT(*) AS n FROM asset_chunks WHERE id=?').get(id).n>0);
+  assert.ok(Date.now()-started<15000);
+ }finally{await index.close();library.close();fs.rmSync(root,{recursive:true,force:true});}
+});

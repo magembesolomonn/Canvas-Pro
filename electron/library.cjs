@@ -5,6 +5,35 @@ const { DatabaseSync } = require('node:sqlite');
 const {permanentDelete,recoverDeletions}=require('./deletion.cjs');
 const {recordImport,recoverImports}=require('./import-recovery.cjs');
 const {HASHED_SQL}=require('./perceptual-hash.cjs');
+async function copyWithHash(source,dest,signal){
+  signal?.throwIfAborted();
+  const hash=crypto.createHash('sha256');
+  const buffer=Buffer.allocUnsafe(1024*1024);
+  let input,output,size=0;
+  try{
+    input=await fs.promises.open(source,'r');
+    signal?.throwIfAborted();
+    output=await fs.promises.open(dest,'wx');
+    while(true){
+      signal?.throwIfAborted();
+      const {bytesRead}=await input.read(buffer,0,buffer.length,null);
+      if(!bytesRead)break;
+      hash.update(buffer.subarray(0,bytesRead));
+      let offset=0;
+      while(offset<bytesRead){
+        const {bytesWritten}=await output.write(buffer,offset,bytesRead-offset,null);
+        if(!bytesWritten)throw new Error('The imported copy could not be written.');
+        offset+=bytesWritten;
+      }
+      size+=bytesRead;
+    }
+    signal?.throwIfAborted();
+    return {size,digest:hash.digest('hex')};
+  }finally{
+    await output?.close().catch(()=>{});
+    await input?.close().catch(()=>{});
+  }
+}
 class Library {
   constructor(root) {
     this.root = root;
@@ -206,13 +235,8 @@ class Library {
     let retained = false, journal;
     try {
       journal = recordImport(this, id, stored);
-      await fs.promises.copyFile(source, dest, fs.constants.COPYFILE_EXCL);
+      const {size,digest} = await copyWithHash(source, dest, signal);
       signal?.throwIfAborted();
-      const snapshot = await fs.promises.stat(dest);
-      const hash = crypto.createHash('sha256');
-      for await (const chunk of fs.createReadStream(dest,{signal})) hash.update(chunk);
-      signal?.throwIfAborted();
-      const digest = hash.digest('hex');
       if(destination)folder=this.db.prepare('SELECT name FROM folders WHERE id=?').get(destination.id)?.name||null;
       const exists = this.db.prepare('SELECT id, stored, folders, trash, missing FROM assets WHERE hash=?').get(digest);
       if (exists) {
@@ -230,10 +254,10 @@ class Library {
         return { duplicate: exists.id };
       }
       this.db.prepare('INSERT INTO assets(id,name,ext,size,hash,stored,folders,created,imported) VALUES(?,?,?,?,?,?,?,?,?)')
-        .run(id, path.basename(source), ext, snapshot.size, digest, stored, JSON.stringify(folder ? [folder] : []), sourceStat.birthtime.toISOString(), new Date().toISOString());
+        .run(id, path.basename(source), ext, size, digest, stored, JSON.stringify(folder ? [folder] : []), sourceStat.birthtime.toISOString(), new Date().toISOString());
       retained = true;
       try {
-      if(['url','webloc'].includes(ext)&&snapshot.size<1024*1024){const text=await fs.promises.readFile(dest,'utf8');const value=ext==='url'?text.match(/^URL\s*=\s*(.+)$/im)?.[1]:text.match(/<key>URL<\/key>\s*<string>([\s\S]*?)<\/string>/i)?.[1];if(value){try{const url=new URL(value.trim().replaceAll('&amp;','&'));if(['http:','https:'].includes(url.protocol))this.update(id,{url:url.href});}catch{}}}
+      if(['url','webloc'].includes(ext)&&size<1024*1024){const text=await fs.promises.readFile(dest,'utf8');const value=ext==='url'?text.match(/^URL\s*=\s*(.+)$/im)?.[1]:text.match(/<key>URL<\/key>\s*<string>([\s\S]*?)<\/string>/i)?.[1];if(value){try{const url=new URL(value.trim().replaceAll('&amp;','&'));if(['http:','https:'].includes(url.protocol))this.update(id,{url:url.href});}catch{}}}
       } catch {  }
       this.revision++;this.onAssetChanged?.(id);
       return { imported: id };
@@ -393,4 +417,4 @@ class Library {
   }
   close() { this.db.close(); }
 }
-module.exports = { Library };
+module.exports = { Library, copyWithHash };

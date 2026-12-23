@@ -8,8 +8,9 @@ const run=code=>win.webContents.executeJavaScript(code);
 const folder=process.env.AGAGWU_DATA_DIR;
 const {execFileSync}=require('node:child_process');
 const {BrowserWindow,Menu}=require('electron');
-const source=path.join(folder,'Long document.txt');
-fs.writeFileSync(source,['First paragraph',...Array(300).fill('A line of document content.'),'Last paragraph'].join('\n'));
+const source=path.join(folder,'Long document.txt'),sourceLog=path.join(folder,'Long document.log');
+const longText=['First paragraph',...Array(300).fill('A line of document content.'),'Last paragraph'].join('\n');
+fs.writeFileSync(source,longText);fs.writeFileSync(sourceLog,'Log copy\n'+longText);
 const documents=['doc','docx'].map(ext=>{
  const output=path.join(folder,'Long document.'+ext);
  execFileSync('/usr/bin/textutil',['-convert',ext,'-output',output,source]);
@@ -56,7 +57,7 @@ try{
  await generator.loadURL('data:text/html,'+encodeURIComponent('<h1 style="color:red">PDF page preview</h1><h2 style="break-before:page">Second PDF page</h2>'));
  fs.writeFileSync(pdf,await generator.webContents.printToPDF({printBackground:true}));
 }finally{generator.destroy();}
-const samples=[source,...documents,pdf,jpg,project,...['Preview.avif','Silence.ogg','test-tone.wav'].map(name=>path.join(__dirname,'fixtures',name))];
+const samples=[source,sourceLog,...documents,pdf,jpg,project,...['Preview.avif','Silence.ogg','test-tone.wav'].map(name=>path.join(__dirname,'fixtures',name))];
 await run(`api.importPaths(${JSON.stringify(samples)},null).then(()=>refresh())`);
 for(const ext of ['doc','avif','jpeg','wav','ogg','aepx']){
  const result=await run(`(async()=>{
@@ -203,8 +204,8 @@ try{
 }finally{Menu.prototype.popup=popup;}
 await run('closePreview()');
 console.log('WORD_AND_PDF_PAGE_PREVIEWS_AND_OPEN_WITH_OK');
-await run("select(assets.find(asset=>asset.ext==='txt').id);openPreview()");
-assert.ok(await waitFor(()=>run("$('.text-preview')?.textContent.endsWith('Last paragraph')")),'TXT preview did not load');
+await run("select(assets.find(asset=>asset.ext==='log').id);openPreview()");
+assert.ok(await waitFor(()=>run("$('.text-preview')?.textContent.endsWith('Last paragraph')")),'Text preview did not load');
 await run(`(()=>{
  document.dispatchEvent(new KeyboardEvent('keydown',{key:'f',ctrlKey:true}));
  const find=$('.document-find input');find.value='Last paragraph';find.dispatchEvent(new Event('input'));

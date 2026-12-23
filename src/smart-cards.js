@@ -67,7 +67,7 @@ const SmartCards=(()=>{
   node.append(icon);
   const text=postText(i)||i.title||a.name||'Saved post';
   node.append(el('p','social-card-text',text));
-  const sources=[...new Set([...(i.postImages||[]),...(i.cover&&i.imageURL?[i.imageURL]:[])])].slice(0,4);
+  const sources=i.partial?[]:[...new Set([...(i.postImages||[]),...(i.cover&&i.imageURL?[i.imageURL]:[])])].slice(0,4);
   if(!sources.length&&!i.cover){watchSocial(node);return;}
   node.dataset.postMedia='1';
   const media=el('div','social-card-media');
@@ -153,6 +153,7 @@ const SmartCards=(()=>{
  }
  function webFallback(a,i){const fallback=el('div','smart-web-fallback');fallback.append(faviconNode(a,i,'smart-web-fallback-icon'));return fallback;}
  function webImage(a,i,cls,media){
+  if(i.partial&&!i.cover)return null;
   const photo=el('img',cls);
   photo.alt=i.title||a.name;photo.loading='lazy';photo.decoding='async';
   const giveUp=()=>{photo.remove();if(media&&!media.childElementCount)media.append(webFallback(a,i));};

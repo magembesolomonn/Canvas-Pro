@@ -40,14 +40,28 @@ function postImages(values,host){
 }
 async function limited(response,limit){if(!response.ok){await response.body?.cancel();throw new Error('Website returned '+response.status);}const reader=response.body.getReader(),chunks=[];let size=0;try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>limit)throw new Error('Preview is too large');chunks.push(Buffer.from(value));}}finally{await reader.cancel();}return Buffer.concat(chunks,size);}
 class Bookmarks{
- constructor({library,fetcher,onUpdate}){Object.assign(this,{library,fetcher,onUpdate});this.pending=new Map();this.queue=[];this.active=0;this.controllers=new Set();this.closed=false;this.waiters=[];this.visible=null;}
+ constructor({library,fetcher,onUpdate}){Object.assign(this,{library,fetcher,onUpdate});this.pending=new Map();this.queue=[];this.active=0;this.activeHosts=new Map();this.maxActive=5;this.maxPerHost=2;this.controllers=new Set();this.closed=false;this.waiters=[];this.visible=null;}
  path(id,kind='cover'){return path.join(this.library.root,'thumbnails',id+'.link.'+(kind==='icon'?'icon.png':'cover.jpg'));}
  cached(id){const asset=this.library.asset(id),row=this.library.db.prepare('SELECT json FROM capture_metadata WHERE id=?').get(id),captureMetadata=row?JSON.parse(row.json):{};return {asset,captureMetadata,info:captureMetadata.linkPreview};}
  async save(value,folder){const url=webURL(value),u=new URL(url),dir=await fs.promises.mkdtemp(path.join(this.library.root,'bookmark-'));try{const file=path.join(dir,u.hostname.replace(/[^\w.-]/g,'_')+'.url');await fs.promises.writeFile(file,'[InternetShortcut]\nURL='+url+'\n');const result=await this.library.importFile(file,folder),id=result.imported||result.duplicate;this.library.update(id,{url});this.library.setCaptureMetadata(id,{kind:'bookmark',pageUrl:url,capturedAt:new Date().toISOString()});return {imported:result.imported?1:0,duplicates:result.duplicate?1:0,ids:[id],errors:[],skipped:0};}finally{await fs.promises.rm(dir,{recursive:true,force:true});}}
  setVisible(ids){this.visible=new Set(ids);this.queue=this.queue.filter(job=>{if(job.priority||this.visible.has(job.id))return true;job.resolve(null);this.pending.delete(job.id);return false;});for(const c of this.controllers)if(!c.priority&&!this.visible.has(c.bookmarkId)){c.offscreen=true;c.abort();}}
  async resolveURL(id){const a=this.library.asset(id);if(a.url)return webURL(a.url);if(!['url','webloc'].includes(a.ext)||a.size>1024*1024)throw new Error('This shortcut has no saved website URL.');const text=await fs.promises.readFile(this.library.file(id),'utf8'),value=a.ext==='url'?text.match(/^URL\s*=\s*(.+)$/im)?.[1]:text.match(/<key>URL<\/key>\s*<string>([\s\S]*?)<\/string>/i)?.[1];if(!value)throw new Error('This shortcut has no saved website URL.');const url=webURL(decode(value.trim()));this.library.update(id,{url});return url;}
- get(id,{force=false}={}){if(this.closed)return Promise.resolve(null);let cached;try{cached=this.cached(id);}catch{return Promise.resolve(null);}const {asset,info}=cached;const invalid=()=>({url:asset.url||'',name:asset.name,title:asset.name.replace(/\.(url|webloc)$/i,''),site:'Bookmark',state:'invalid',updatedAt:Date.now(),cover:false,icon:false});if(!asset.url&&['url','webloc'].includes(asset.ext))return this.resolveURL(id).then(()=>this.get(id,{force})).catch(invalid);try{webURL(asset.url);}catch{return Promise.resolve(invalid());}if(!['url','webloc'].includes(asset.ext)||!asset.url||asset.trash)return Promise.resolve(null);const platform=bookmarkPlatform(asset.url);if(!force&&(process.platform!=='win32'||info?.windowsArtwork===1)&&info?.url===asset.url&&(!platform.social||info.type==='social'&&info.smartVersion>=8)&&(platform.host!=='instagram.com'||info.smartVersion>=6)&&(!platform.book||info.smartVersion>=7)&&(!platform.film||info.smartVersion>=9)&&((platform.host==='music.apple.com'||platform.host==='imdb.com'&&info.type==='video')?info.smartVersion>=5:!platform.film&&!platform.social||info.smartVersion>=3)&&Date.now()-info.updatedAt<(info.state==='ready'?7*86400000:3600000))return Promise.resolve({...info,name:asset.name});if(this.pending.has(id))return this.pending.get(id);if(this.queue.length>=40)return Promise.resolve(null);let resolve;const result=new Promise(r=>resolve=r);this.pending.set(id,result);const job={id,resolve,cached,priority:force};if(force)this.queue.unshift(job);else this.queue.push(job);this.pump();return result;}
- pump(){while(!this.closed&&this.active<2&&this.queue.length){const job=this.queue.shift();this.active++;this.enrich(job.cached,job.priority).then(info=>job.resolve(info),()=>job.resolve(null)).finally(()=>{this.pending.delete(job.id);this.active--;this.pump();if(!this.active)for(const done of this.waiters.splice(0))done();});}}
+ get(id,{force=false}={}){if(this.closed)return Promise.resolve(null);let cached;try{cached=this.cached(id);}catch{return Promise.resolve(null);}const {asset,info}=cached;const invalid=()=>({url:asset.url||'',name:asset.name,title:asset.name.replace(/\.(url|webloc)$/i,''),site:'Bookmark',state:'invalid',updatedAt:Date.now(),cover:false,icon:false});if(!asset.url&&['url','webloc'].includes(asset.ext))return this.resolveURL(id).then(()=>this.get(id,{force})).catch(invalid);try{webURL(asset.url);}catch{return Promise.resolve(invalid());}if(!['url','webloc'].includes(asset.ext)||!asset.url||asset.trash)return Promise.resolve(null);const platform=bookmarkPlatform(asset.url);if(this.pending.has(id))return this.pending.get(id);if(!force&&!info?.partial&&(process.platform!=='win32'||info?.windowsArtwork===1)&&info?.url===asset.url&&(!platform.social||info.type==='social'&&info.smartVersion>=8)&&(platform.host!=='instagram.com'||info.smartVersion>=6)&&(!platform.book||info.smartVersion>=7)&&(!platform.film||info.smartVersion>=9)&&((platform.host==='music.apple.com'||platform.host==='imdb.com'&&info.type==='video')?info.smartVersion>=5:!platform.film&&!platform.social||info.smartVersion>=3)&&Date.now()-info.updatedAt<(info.state==='ready'?7*86400000:3600000))return Promise.resolve({...info,name:asset.name});if(this.queue.length>=40)return Promise.resolve(null);let resolve;const result=new Promise(r=>resolve=r);this.pending.set(id,result);const job={id,resolve,cached,priority:force,host:platform.host};if(force)this.queue.unshift(job);else this.queue.push(job);this.pump();return result;}
+ pump(){
+  while(!this.closed&&this.active<this.maxActive&&this.queue.length){
+   const count=host=>this.activeHosts.get(host)||0;
+   const index=this.queue.findIndex(job=>job.priority||count(job.host)<this.maxPerHost);
+   if(index<0)break;
+   const [job]=this.queue.splice(index,1);
+   this.active++;this.activeHosts.set(job.host,count(job.host)+1);
+   this.enrich(job.cached,job.priority).then(info=>job.resolve(info),()=>job.resolve(null)).finally(()=>{
+    this.pending.delete(job.id);this.active--;
+    const remaining=(this.activeHosts.get(job.host)||1)-1;
+    if(remaining>0)this.activeHosts.set(job.host,remaining);else this.activeHosts.delete(job.host);
+    this.pump();if(!this.active)for(const done of this.waiters.splice(0))done();
+   });
+  }
+ }
  async image(url,id,kind,signal,responseOverride=null,poster=false){
   if(!url)return false;
   let dir;
@@ -70,7 +84,7 @@ class Bookmarks{
   }catch{return false;}
   finally{if(dir)await fs.promises.rm(dir,{recursive:true,force:true}).catch(()=>{});}
  }
- async enrich({asset,captureMetadata,info:previous},priority=false){const controller=new AbortController();controller.bookmarkId=asset.id;controller.priority=priority;this.controllers.add(controller);const timeout=setTimeout(()=>controller.abort(),12000);let info={...(process.platform==='win32'?{windowsArtwork:1}:{}),url:asset.url,title:captureMetadata.pageTitle||asset.name.replace(/\.(url|webloc)$/i,''),description:captureMetadata.description||'',site:new URL(asset.url).hostname,imageURL:captureMetadata.previewImage||'',iconURL:captureMetadata.siteIcon||new URL('/favicon.ico',asset.url).href,updatedAt:Date.now(),state:'ready',type:captureMetadata.book===true?'book':classifyURL(asset.url),smartVersion:9,extractorVersion:EXTRACTOR_VERSION};let coverResponse,article,posterURLs=[],socialCandidates=[captureMetadata.previewImage],socialURL;
+ async enrich({asset,captureMetadata,info:previous},priority=false){const controller=new AbortController();controller.bookmarkId=asset.id;controller.priority=priority;this.controllers.add(controller);const timeout=setTimeout(()=>controller.abort(),12000);let info={...(process.platform==='win32'?{windowsArtwork:1}:{}),url:asset.url,title:captureMetadata.pageTitle||asset.name.replace(/\.(url|webloc)$/i,''),description:captureMetadata.description||'',site:new URL(asset.url).hostname,imageURL:captureMetadata.previewImage||'',iconURL:captureMetadata.siteIcon||new URL('/favicon.ico',asset.url).href,updatedAt:Math.max(Date.now(),(previous?.updatedAt||0)+1),state:'ready',type:captureMetadata.book===true?'book':classifyURL(asset.url),smartVersion:9,extractorVersion:EXTRACTOR_VERSION};let coverResponse,article,posterURLs=[],socialCandidates=[captureMetadata.previewImage],socialURL;
  const platform=bookmarkPlatform(asset.url),{host}=platform;
  if(host==='imdb.com'&&info.type==='video'&&/^www\.imdb\.com$/i.test(info.title))info.title='IMDb trailer';
  const slug=host==='letterboxd.com'&&platform.url.pathname.match(/\/film\/([a-z0-9-]+)(?:\/|$)/i)?.[1];
@@ -178,6 +192,27 @@ class Bookmarks{
    const editorial=article.blocks.find(block=>block.type==='image')?.sources[0];
    if(editorial)info.imageURL=editorial;
  }
+ const sameUrl=previous?.url===asset.url;
+ info.cover=sameUrl&&!!previous.cover;info.icon=sameUrl&&!!previous.icon;info.partial=true;
+ const persist=async()=>{
+   if(this.closed||controller.offscreen||this.library.deleting.has(asset.id))return null;
+   const now=this.library.asset(asset.id);
+   if(now.url!==asset.url||now.trash)return null;
+   const oldGeneric=asset.name===new URL(asset.url).hostname+'.'+asset.ext;
+   if(oldGeneric&&info.title&&now.name===asset.name)this.library.update(asset.id,{name:info.title+'.'+asset.ext});
+   if(article&&!info.article){
+     const file=path.join(this.library.root,'thumbnails',asset.id+'.reader.json');
+     await fs.promises.writeFile(file+'.tmp',JSON.stringify({...article,featuredImage:article.featuredImage||info.imageURL,url:asset.url}));
+     await fs.promises.rename(file+'.tmp',file);
+     info.article=true;info.wordCount=article.wordCount;
+   }
+   info.excerpt=info.description?.slice(0,600)||'';
+   this.library.setCaptureMetadata(asset.id,{linkPreview:info});
+   return {...info,name:this.library.asset(asset.id).name};
+ };
+ const early=await persist();
+ if(!early)return null;
+ this.onUpdate?.(asset.id,early);
  const coverURLs=platform.film?posterURLs:platform.social?info.postImages:[info.imageURL];
  const saveCover=async()=>{
    for(const url of coverURLs){
@@ -197,7 +232,15 @@ class Bookmarks{
    const fallback=new URL('/favicon.ico',asset.url).href;
    return fallback!==info.iconURL&&this.image(fallback,asset.id,'icon',controller.signal);
  };
- const [cover,icon]=await Promise.all([saveCover(),saveIcon()]);info.cover=cover;info.icon=icon;if(platform.social&&!cover&&!info.postText)info.state='fallback';if(this.closed||controller.offscreen||this.library.deleting.has(asset.id))return null;const now=this.library.asset(asset.id);if(now.url!==asset.url||now.trash)return null;const oldGeneric=asset.name===new URL(asset.url).hostname+'.'+asset.ext;if(oldGeneric&&info.title&&now.name===asset.name)this.library.update(asset.id,{name:info.title+'.'+asset.ext});if(article){const file=path.join(this.library.root,'thumbnails',asset.id+'.reader.json');await fs.promises.writeFile(file+'.tmp',JSON.stringify({...article,featuredImage:article.featuredImage||info.imageURL,url:asset.url}));await fs.promises.rename(file+'.tmp',file);info.article=true;info.wordCount=article.wordCount;}info.excerpt=info.description?.slice(0,600)||'';this.library.setCaptureMetadata(asset.id,{linkPreview:info});const result={...info,name:this.library.asset(asset.id).name};this.onUpdate?.(asset.id,result);return result;
+ const [cover,icon]=await Promise.all([saveCover(),saveIcon()]);
+ info.cover=cover;info.icon=icon;delete info.partial;
+ if(platform.social&&!cover&&!info.postText)info.state='fallback';
+ if(this.closed||controller.offscreen||this.library.deleting.has(asset.id))return null;
+ info.updatedAt=Math.max(Date.now(),info.updatedAt+1);
+ const result=await persist();
+ if(!result)return null;
+ this.onUpdate?.(asset.id,result);
+ return result;
  }finally{clearTimeout(timeout);this.controllers.delete(controller);}}
  async postData(url,signal){
    const response=await this.fetcher(url,{signal,credentials:'omit',headers:{Accept:'application/json'}});

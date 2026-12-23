@@ -1,6 +1,6 @@
 const VISUAL_EXTENSIONS="'jpg','jpeg','jfif','jpe','png','webp','gif','avif','heic','heif','tiff','tif','bmp','svg','psd','eps','pdf','mp4','mov','m4v','webm'";
 const fs=require('node:fs'),path=require('node:path');
-const {execFile}=require('node:child_process'),{promisify}=require('node:util');const execute=promisify(execFile);
+const {spawn,execFile}=require('node:child_process'),{promisify}=require('node:util');const execute=promisify(execFile);
 const {expand,moodWords,meaninglessName,proposedName,legacyFallbackName,captionName}=require('./smart-language.cjs');
 function needsCaption(asset,originalName){
  return meaninglessName(asset.name)||(!!originalName&&asset.name===legacyFallbackName(asset));
@@ -46,11 +46,39 @@ async function embedText(text){
     return null;
   }
 }
+function embedBatch(input,timeout=30000,maxBuffer=8*1024*1024){
+ return new Promise((resolve,reject)=>{
+  const child=spawn(textTool,['embed-many'],{stdio:['pipe','pipe','pipe'],windowsHide:true});
+  let stdout='',bytes=0,settled=false,timer;
+  const finish=(error,value)=>{
+   if(settled)return;
+   settled=true;clearTimeout(timer);
+   if(error){child.kill('SIGKILL');reject(error);}
+   else resolve(value);
+  };
+  timer=setTimeout(()=>finish(Error('Text embedding timed out.')),timeout);timer.unref?.();
+  child.stdout.setEncoding('utf8');
+  child.stdout.on('data',chunk=>{
+   bytes+=Buffer.byteLength(chunk);
+   if(bytes>maxBuffer){finish(Error('Text embedding result is too large.'));return;}
+   stdout+=chunk;
+  });
+  child.stderr.resume();
+  child.once('error',error=>finish(error));
+  child.once('close',(code,signal)=>{
+   if(settled)return;
+   if(code!==0||signal)finish(Error('Text embedding failed.'));
+   else finish(null,stdout);
+  });
+  child.stdin.on('error',()=>{});
+  child.stdin.end(input,'utf8');
+ });
+}
 async function embedTexts(texts){
   const lines=texts.map(text=>String(text||'').replace(/\s+/g,' ').trim()).filter(Boolean);
   if(!lines.length)return [];
   try{
-    const {stdout}=await execute(textTool,['embed-many'],{input:lines.join('\n'),encoding:'utf8',timeout:30000,maxBuffer:8*1024*1024});
+    const stdout=await embedBatch(lines.join('\n'));
     const values=JSON.parse(stdout);
     if(!Array.isArray(values))return [];
     return values.filter(Array.isArray).map(normalise);
@@ -71,7 +99,7 @@ class SmartIndex{
  captionCandidates;
  captionScanPending=true;
  textBackfillCursor='';
- constructor({library,thumbnail,nativeImage,textEncoder=null,onUpdate=()=>{},onWork=()=>{},delay=()=>650,testMode=false}){Object.assign(this,{library,thumbnail,nativeImage,textEncoder,onUpdate,onWork,delay});this.db=library.db;this.closed=false;this.paused=testMode;this.powerPause=null;this.queue=new Set();this.textQueue=new Set();this.stateCache=null;this.db.exec(`CREATE TABLE IF NOT EXISTS asset_analysis(id TEXT PRIMARY KEY REFERENCES assets(id) ON DELETE CASCADE,summary TEXT NOT NULL DEFAULT '{}',text TEXT NOT NULL DEFAULT '',vector BLOB,model TEXT,version INTEGER NOT NULL DEFAULT 0,text_vector BLOB);
+ constructor({library,thumbnail,nativeImage,textEncoder=null,onUpdate=()=>{},onWork=()=>{},delay=()=>650,testMode=false}){Object.assign(this,{library,thumbnail,nativeImage,textEncoder,onUpdate,onWork,delay});this.db=library.db;this.closed=false;this.paused=testMode;this.powerPause=null;this.queue=new Set();this.textQueue=new Set();this.fastQueue=new Set();this.fastTimer=null;this.fastRunning=false;this.stateCache=null;this.db.exec(`CREATE TABLE IF NOT EXISTS asset_analysis(id TEXT PRIMARY KEY REFERENCES assets(id) ON DELETE CASCADE,summary TEXT NOT NULL DEFAULT '{}',text TEXT NOT NULL DEFAULT '',vector BLOB,model TEXT,version INTEGER NOT NULL DEFAULT 0,text_vector BLOB);
     CREATE TABLE IF NOT EXISTS asset_chunks(id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,chunk INTEGER NOT NULL,vector BLOB NOT NULL,model TEXT NOT NULL,PRIMARY KEY(id,chunk,model));CREATE VIRTUAL TABLE IF NOT EXISTS smart_fts USING fts5(id UNINDEXED,body,tokenize='unicode61');CREATE TRIGGER IF NOT EXISTS smart_delete AFTER DELETE ON assets BEGIN DELETE FROM smart_fts WHERE id=old.id;END;`);if(!this.db.prepare("SELECT 1 FROM pragma_table_info('asset_analysis') WHERE name='text_vector'").get())this.db.exec('ALTER TABLE asset_analysis ADD COLUMN text_vector BLOB');this.db.prepare("UPDATE asset_analysis SET summary=json_set(summary,'$.visualRetry',MIN(json_extract(summary,'$.visualRetry'),?), '$.visualAttempts',1) WHERE json_extract(summary,'$.visualRetry') IS NOT NULL AND json_extract(summary,'$.visualAttempts') IS NULL").run(Date.now()+visualRetryDelays[0]);if(this.db.prepare("SELECT pk FROM pragma_table_info('asset_chunks') WHERE name='chunk'").get().pk===0){
       this.db.exec('BEGIN; ALTER TABLE asset_chunks RENAME TO asset_chunks_old; CREATE TABLE asset_chunks(id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,chunk INTEGER NOT NULL,vector BLOB NOT NULL,model TEXT NOT NULL,PRIMARY KEY(id,chunk,model)); INSERT INTO asset_chunks SELECT * FROM asset_chunks_old; DROP TABLE asset_chunks_old; COMMIT;');
     }
@@ -81,12 +109,57 @@ class SmartIndex{
   if(this.closed)return;
   this.captionScanPending=true;
   try{
+   const asset=this.library.asset(id);
    if(this.textQueue.size<2000)this.textQueue.add(id);
-   if(this.info(id)?.state!=='indexed'||(['url','webloc'].includes(this.library.asset(id).ext)&&!this.info(id)?.palette?.length)){
+   if(['txt','md','csv','json','html','htm','xml','log','js','css','ts','url','webloc'].includes(asset.ext)&&this.fastQueue.size<2000)this.fastQueue.add(id);
+   if(this.info(id)?.state!=='indexed'||(['url','webloc'].includes(asset.ext)&&!this.info(id)?.palette?.length)){
     if(this.queue.size<2000)this.queue.add(id);
    }
   }catch{}
-  this.schedule();this.onWork();
+  this.schedule();this.scheduleFast();this.onWork();
+ }
+ scheduleFast(){
+  if(this.closed||this.fastTimer||this.fastRunning)return;
+  this.fastTimer=setTimeout(()=>{this.fastTimer=null;this.flushFast();},25);
+  this.fastTimer.unref?.();
+ }
+ async flushFast(){
+  if(this.closed||this.fastRunning)return;
+  this.fastRunning=true;
+  try{
+   while(!this.closed&&this.fastQueue.size){
+    const ids=[...this.fastQueue].slice(0,50);
+    for(const id of ids)this.fastQueue.delete(id);
+    for(const id of ids){
+     if(this.closed)break;
+     try{if(await this.indexFast(id))this.textQueue.delete(id);}catch{}
+    }
+   }
+  }finally{
+   this.fastRunning=false;
+   if(!this.closed&&this.fastQueue.size)this.scheduleFast();
+  }
+ }
+ async indexFast(id){
+  const a=this.library.asset(id);
+  if(a.trash||this.library.deleting.has(id))return false;
+  if(['txt','md','csv','json','html','htm','xml','log','js','css','ts'].includes(a.ext)&&a.size<2*1024*1024){
+   const extracted=(await fs.promises.readFile(this.library.file(id),'utf8')).slice(0,50000);
+   if(this.closed||this.library.deleting.has(id))return false;
+   const current=this.library.asset(id);
+   if(current.trash)return false;
+   this.put(id,{text:extracted,summary:{excerpt:extracted.replace(/\s+/g,' ').slice(0,500)}});
+   return true;
+  }
+  if(['url','webloc'].includes(a.ext)){
+   const row=this.db.prepare('SELECT json FROM capture_metadata WHERE id=?').get(id),m=row?JSON.parse(row.json):{},info=m.linkPreview||{};
+   const excerpt=String(info.excerpt||info.description||info.postText||info.title||'').replace(/\s+/g,' ').slice(0,500);
+   if(excerpt){this.put(id,{summary:{excerpt}});return true;}
+   const smart=this.indexText(id);
+   this.onUpdate({id,smart});
+   return true;
+  }
+  return false;
  }
  flushTextQueue(){
   if(!this.textQueue.size)return;

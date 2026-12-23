@@ -69,3 +69,63 @@ test('cached previews across extractor versions stay offline until explicitly up
   await service.close();library.close();fs.rmSync(dir,{recursive:true,force:true});
  }
 });
+
+test('parsed bookmark metadata is saved and published before slow cover downloads finish',async()=>{
+ const dir=fs.mkdtempSync('/private/tmp/canvas-bookmark-early-'),library=new Library(dir),updates=[];
+ let releaseCover;
+ const coverGate=new Promise(resolve=>releaseCover=resolve);
+ let coverStarted=false;
+ const service=new Bookmarks({library,fetcher:async target=>{
+  if(String(target)==='https://example.com/page')return new Response('<html><head><title>Page</title><meta property="og:title" content="Early title"><meta property="og:description" content="A useful early description"><meta property="og:image" content="https://example.com/slow.png"></head></html>',{headers:{'content-type':'text/html'},url:String(target)});
+  return new Response('',{status:404});
+ },onUpdate:(id,info)=>updates.push([id,info])});
+ service.image=async(url,id,kind)=>{if(kind==='cover'){coverStarted=true;await coverGate;return true;}return false;};
+ const poll=async(check,timeout=5000)=>{const end=Date.now()+timeout;while(Date.now()<end){if(check())return;await new Promise(r=>setTimeout(r,20));}throw Error('Bookmark metadata timed out');};
+ try{
+  const {ids:[id]}=await service.save('https://example.com/page');
+  let settled=false;const pending=service.get(id).then(info=>{settled=true;return info;});
+  await poll(()=>service.cached(id).info?.title==='Early title'&&coverStarted);
+  const early=service.cached(id).info;
+  assert.equal(early.description,'A useful early description');
+  assert.equal(early.cover,false);
+  assert.equal(early.imageURL,'https://example.com/slow.png');
+  assert.equal(settled,false);
+  assert.ok(updates.some(([updatedId,info])=>updatedId===id&&info.title==='Early title'&&info.cover===false));
+  releaseCover();
+  const final=await pending;
+  assert.equal(final.cover,true);
+  assert.equal(service.cached(id).info.cover,true);
+  assert.ok(final.updatedAt>early.updatedAt);
+  assert.ok(updates.some(([updatedId,info])=>updatedId===id&&info.cover===true));
+ }finally{releaseCover();await service.close();library.close();fs.rmSync(dir,{recursive:true,force:true});}
+});
+
+test('bookmark preview fetches overlap across sites while limiting per-host work',async()=>{
+ const dir=fs.mkdtempSync('/private/tmp/canvas-bookmark-concurrency-'),library=new Library(dir);
+ let current=0,peak=0,hostPeak=0;const hosts=new Map();
+ const service=new Bookmarks({library,fetcher:async target=>{
+  const url=new URL(target),host=url.hostname;
+  if(url.pathname==='/page'){
+   current++;peak=Math.max(peak,current);
+   const count=(hosts.get(host)||0)+1;hosts.set(host,count);hostPeak=Math.max(hostPeak,count);
+   await new Promise(resolve=>setTimeout(resolve,30));
+   hosts.set(host,(hosts.get(host)||1)-1);current--;
+   return new Response('<html><head><title>'+host+'</title></head></html>',{headers:{'content-type':'text/html'},url:String(target)});
+  }
+  return new Response('',{status:404});
+ }});
+ service.image=async()=>false;
+ try{
+  const ids=[];
+  for(const host of ['a.example','b.example','c.example','d.example','e.example'])ids.push((await service.save('https://'+host+'/page')).ids[0]);
+  await Promise.all(ids.map(id=>service.get(id)));
+  assert.equal(peak,5);
+  assert.equal(hostPeak,1);
+  const same=[];
+  for(let i=0;i<4;i++)same.push((await service.save('https://same.example/page?'+i)).ids[0]);
+  peak=0;hostPeak=0;hosts.clear();
+  await Promise.all(same.map(id=>service.get(id)));
+  assert.equal(hostPeak,2);
+  assert.equal(peak,2);
+ }finally{await service.close();library.close();fs.rmSync(dir,{recursive:true,force:true});}
+});
